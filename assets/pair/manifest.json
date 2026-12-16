@@ -1,0 +1,29 @@
+{
+  "name": "pair",
+  "canvas": [
+    768,
+    512
+  ],
+  "anchor": [
+    384,
+    480
+  ],
+  "facing": "right",
+  "animations": {
+    "cuddle": {
+      "frames": [
+        "cuddle_0.png"
+      ],
+      "fps": 1,
+      "loop": true
+    },
+    "snuggle": {
+      "frames": [
+        "snuggle_0.png",
+        "snuggle_1.png"
+      ],
+      "fps": 1,
+      "loop": true
+    }
+  }
+}

@@ -1,0 +1,82 @@
+# Log
+Newest entry first. Keep entries short.
+
+## 2026-12-16: Tasks 15–17 (M5: Ship)
+**Done**
+- Tuned idle CPU: render-signature skip when static, 10 Hz sleep throttling, and pausing cursor feed when paused or suspended ([src/main/index.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/main/index.ts), [src/renderer/loop.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/renderer/loop.ts))
+- Added `display-added`, `display-removed`, `display-metrics-changed`, and `powerMonitor` `suspend`/`resume` handling
+- Configured `electron-builder` macOS `.app`/`.dmg` packaging with `LSUIElement: true` and ad-hoc signing (`identity: "-"`) in [package.json](file:///C:/Users/Nagato/Documents/StellaAndStufu/package.json)
+- Wrote [README.md](file:///C:/Users/Nagato/Documents/StellaAndStufu/README.md) with run, rebuild-art, packaging, and uninstall steps
+- `npm run check` (tsc + 21 Vitest tests), `npm run build`, and `npm run dev` smoke test pass
+
+**Next**
+- STOP 5: user acceptance testing on macOS (`PRD.md` acceptance criteria)
+
+## 2026-12-16: Tasks 13–14 (M4: Real cats)
+**Done**
+- Added Animation Preview window ([src/renderer/preview.html](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/renderer/preview.html), [src/renderer/preview.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/renderer/preview.ts)) accessible from the `🐈` tray menu, with light/dark toggle and anchor crosshair toggle
+- Sliced real cat art from `art/raw/` via `scripts/slice.py` with zero warnings: `stella` (11 frames, scaled 0.9× via `art/raw/stella/adjust.json`), `stufu` (11 frames), `pair` (3 frames: `cuddle`, `snuggle`)
+- Missing strips (`run`, `jump`, `groom`, `look`, `stretch`, `held`, `greet`, `swat`, `flinch`) automatically use the fallback chains (including `swat -> idle` forward lunge in [src/renderer/loop.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/renderer/loop.ts))
+- `npm run check` (tsc + 21 Vitest tests), `npm run build`, and `npm run dev` smoke test pass
+
+**Next**
+- STOP 4: user approval of likeness and movement, then Task 15 (M5: Ship)
+
+## 2026-12-16: Tasks 9–12 (M3: Two cats)
+**Done**
+- Added second cat (`stufu`) and personality values (`energy`, `affection`, `hitsFirst`) in [src/shared/config.ts](src/shared/config.ts)
+- Implemented pure [src/renderer/pairDirector.ts](src/renderer/pairDirector.ts) with shared clock (`mirror`, `copycat`), `cuddle` (pair art + fallback, wake on click), `slapFight` (2–6 hits, impact mark, flinch recoil, 3 endings, break up on click), `driveByBap`, `chase`, `pounce`, `greet`, `follow`, and clean aborts
+- Added [src/main/settings.ts](src/main/settings.ts) persistence, full tray menu with "Play a behaviour now", and debug overlay in [src/renderer/loop.ts](src/renderer/loop.ts)
+- `npm run check` (tsc + 21 Vitest tests across 5 files), `npm run build`, and `npm run dev` smoke test pass
+
+**Next**
+- STOP 3: user verification of all behaviours from the menu, then Task 13
+
+## 2026-12-16: Tasks 4–8 (M2: One living cat)
+**Done**
+- Generated placeholder sprites in `.venv` via `scripts/make_placeholders.py` (38 frames each for `stella` and `stufu`)
+- Added `pet-asset://` protocol in main and blob-URL image/alpha-mask loading with full animation fallbacks in [src/renderer/assets.ts](src/renderer/assets.ts)
+- Implemented cat model, physics, seeded solo state machine, animator, and particles (`z`, `heart`, `sparkle`)
+- Wired pointer watching, petting, dragging, and falling into [src/renderer/loop.ts](src/renderer/loop.ts)
+- `npm run check` (tsc + 13 Vitest tests across 3 files), `npm run build`, and `npm run dev` smoke test pass
+
+**Next**
+- STOP 2: user verification of the placeholder cat, then Task 9
+
+## 2026-12-16: Tasks 1–3 (M1: Overlay)
+**Done**
+- Scaffolded Electron + TypeScript (strict) + `electron-vite` + Vitest + `electron-builder`
+- Created transparent, non-focusable overlay window over `workArea`, `🐈` tray icon with Quit, and `app.dock?.hide()`
+- Implemented 30 Hz cursor feed, `setIgnoreMouseEvents` toggling via `set-interactive` IPC, and a test square in the renderer
+- `npm run check` (tsc + 2 Vitest tests) and `npm run dev` smoke test pass
+
+**Next**
+- STOP 1: user verification of Tasks 2 and 3, then Task 4
+
+## 2026-12-16: Personality update
+**Decided**
+- Mirrored actions, frequent cuddling and frequent playful hitting are the main pair
+  behaviours (see PRD)
+- Added `flinch` and pair `snuggle` art; `swat` is now 4 frames
+
+## 2026-12-16: Planning
+**Decided**
+- macOS; built in Antigravity; lively interaction between the two cats
+- Electron + TypeScript + Canvas 2D
+- Painted sprite style, like the reference video (default, user may change)
+- Version 1 has no sound, feeding or multiple monitors
+
+**Done**
+- Specs written; `slice.py` and `make_placeholders.py` tested on generated shapes,
+  not yet on real cat art
+
+**Next**
+- Task 1
+
+**Waiting on user**
+- Photos, trait sheets and art (not needed until task 14)
+
+<!-- Entry format
+## DATE: tasks N–M
+**Done** / **Decided** / **Broken** / **Next**
+-->

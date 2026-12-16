@@ -1,0 +1,11 @@
+node_modules/
+dist/
+out/
+.venv/
+__pycache__/
+.DS_Store
+# private: real photos and raw art
+photos/*/*
+art/raw/*/*
+art/placeholder/
+!**/.gitkeep

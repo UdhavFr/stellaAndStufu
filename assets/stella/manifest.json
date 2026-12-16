@@ -1,0 +1,55 @@
+{
+  "name": "stella",
+  "canvas": [
+    512,
+    512
+  ],
+  "anchor": [
+    256,
+    480
+  ],
+  "facing": "right",
+  "animations": {
+    "walk": {
+      "frames": [
+        "walk_0.png",
+        "walk_1.png",
+        "walk_2.png",
+        "walk_3.png",
+        "walk_4.png",
+        "walk_5.png"
+      ],
+      "fps": 8,
+      "loop": true
+    },
+    "idle": {
+      "frames": [
+        "idle_0.png",
+        "idle_1.png"
+      ],
+      "fps": 1,
+      "loop": true
+    },
+    "sleep": {
+      "frames": [
+        "sleep_0.png"
+      ],
+      "fps": 1,
+      "loop": true
+    },
+    "loaf": {
+      "frames": [
+        "loaf_0.png"
+      ],
+      "fps": 1,
+      "loop": true
+    },
+    "startled": {
+      "frames": [
+        "startled_0.png"
+      ],
+      "fps": 1,
+      "loop": false
+    }
+  }
+}

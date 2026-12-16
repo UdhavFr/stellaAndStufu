@@ -1,0 +1,335 @@
+import { CONFIG } from '../shared/config'
+import type { CatStateName, CursorPoint } from '../shared/types'
+import type { Cat, Facing } from './cat'
+import { clampCatToBounds, stepPhysics, type StageBounds } from './physics'
+
+export type RandomSource = () => number
+
+export interface WeightedOption<T> {
+  state: T
+  weight: number
+}
+
+export interface StateStepEvents {
+  petted: boolean
+  landed: boolean
+  watching: boolean
+  sleeping: boolean
+}
+
+export function pickWeighted<T>(options: readonly WeightedOption<T>[], rng: RandomSource): T {
+  let total = 0
+  for (const opt of options) {
+    total += opt.weight
+  }
+  let roll = rng() * total
+  for (const opt of options) {
+    roll -= opt.weight
+    if (roll <= 0) {
+      return opt.state
+    }
+  }
+  return options[options.length - 1].state
+}
+
+function randomRange(min: number, max: number, rng: RandomSource): number {
+  return min + (max - min) * rng()
+}
+
+function pickFacing(rng: RandomSource): Facing {
+  return rng() < 0.5 ? 'left' : 'right'
+}
+
+/**
+ * Maps pointer offset (dx, dy) from the cat's head to `look` frame index:
+ * 0: left, 1: up-left, 2: up, 3: up-right, 4: right.
+ */
+export function pickLookFrameIndex(dx: number, dy: number): number {
+  // Angle in degrees where 0 is right, -90 is up, -180/180 is left.
+  const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI
+  if (angleDeg >= -35 && angleDeg <= 60) return 4 // right
+  if (angleDeg > -70 && angleDeg < -35) return 3 // up-right
+  if (angleDeg >= -110 && angleDeg <= -70) return 2 // up
+  if (angleDeg > -145 && angleDeg < -110) return 1 // up-left
+  if (angleDeg <= -145 || angleDeg >= 120) return 0 // left
+  return dx >= 0 ? 4 : 0
+}
+
+/**
+ * Picks `jump` frame index: 0 crouch, 1 rising, 2 falling, 3 landing.
+ */
+export function pickJumpFrameIndex(vy: number, y: number, floorY: number): number {
+  const heightAboveFloor = floorY - y
+  if (heightAboveFloor < 10 && vy > 0) return 3 // landing
+  if (vy < -80) return 1 // rising
+  if (vy > 80) return 2 // falling
+  return 0 // crouch / apex
+}
+
+export function enterState(cat: Cat, next: CatStateName, rng: RandomSource): void {
+  cat.state = next
+  cat.stateElapsed = 0
+  cat.animTime = 0
+  cat.sharedPhase = null
+  cat.lungeOffset = 0
+
+  switch (next) {
+    case 'idle':
+      cat.vx = 0
+      cat.vy = 0
+      cat.animName = 'idle'
+      cat.stateDuration = randomRange(CONFIG.solo.idleMinSec, CONFIG.solo.idleMaxSec, rng)
+      break
+    case 'walk': {
+      cat.facing = pickFacing(rng)
+      cat.vx = (cat.facing === 'right' ? 1 : -1) * CONFIG.physics.walkSpeedPt
+      cat.vy = 0
+      cat.animName = 'walk'
+      cat.stateDuration = randomRange(CONFIG.solo.walkMinSec, CONFIG.solo.walkMaxSec, rng)
+      break
+    }
+    case 'run': {
+      cat.facing = pickFacing(rng)
+      cat.vx = (cat.facing === 'right' ? 1 : -1) * CONFIG.physics.runSpeedPt
+      cat.vy = 0
+      cat.animName = 'run'
+      cat.stateDuration = randomRange(CONFIG.solo.runMinSec, CONFIG.solo.runMaxSec, rng)
+      break
+    }
+    case 'jump': {
+      if (cat.vx === 0) {
+        cat.facing = pickFacing(rng)
+        cat.vx = (cat.facing === 'right' ? 1 : -1) * CONFIG.physics.jumpHorizontalSpeedPt
+      }
+      cat.vy = -CONFIG.physics.jumpVelocityPt
+      cat.animName = 'jump'
+      cat.stateDuration = 10 // ends on landing
+      break
+    }
+    case 'groom':
+      cat.vx = 0
+      cat.vy = 0
+      cat.animName = 'groom'
+      cat.stateDuration = randomRange(CONFIG.solo.groomMinSec, CONFIG.solo.groomMaxSec, rng)
+      break
+    case 'loaf':
+      cat.vx = 0
+      cat.vy = 0
+      cat.animName = 'loaf'
+      cat.stateDuration = randomRange(CONFIG.solo.loafMinSec, CONFIG.solo.loafMaxSec, rng)
+      break
+    case 'sleep':
+      cat.vx = 0
+      cat.vy = 0
+      cat.animName = 'sleep'
+      cat.stateDuration = randomRange(CONFIG.solo.sleepMinSec, CONFIG.solo.sleepMaxSec, rng)
+      break
+    case 'stretch':
+      cat.vx = 0
+      cat.vy = 0
+      cat.animName = 'stretch'
+      cat.stateDuration = CONFIG.solo.stretchSec
+      break
+    case 'petted':
+      cat.vx = 0
+      cat.vy = 0
+      cat.animName = 'greet'
+      cat.stateDuration = CONFIG.solo.pettedSec
+      break
+    case 'watch':
+      cat.vx = 0
+      cat.vy = 0
+      cat.animName = 'look'
+      cat.pointerIdleTime = 0
+      cat.stateDuration = 30
+      break
+    case 'held':
+      cat.vx = 0
+      cat.vy = 0
+      cat.animName = 'held'
+      cat.stateDuration = Number.POSITIVE_INFINITY
+      break
+    case 'fall':
+      cat.vx = 0
+      cat.animName = 'jump'
+      cat.stateDuration = 10 // ends on landing
+      break
+    case 'flinch':
+      cat.vx = 0
+      cat.vy = 0
+      cat.animName = 'flinch'
+      cat.stateDuration = CONFIG.pair.flinchDurationSec
+      break
+    case 'swat':
+      cat.vx = 0
+      cat.vy = 0
+      cat.animName = 'swat'
+      cat.stateDuration = CONFIG.pair.slapHitDurationSec
+      break
+    case 'greet':
+      cat.vx = 0
+      cat.vy = 0
+      cat.animName = 'greet'
+      cat.stateDuration = CONFIG.pair.greetDurationSec
+      break
+  }
+}
+
+export function triggerPet(cat: Cat, rng: RandomSource): void {
+  if (cat.state === 'held' || cat.state === 'fall' || cat.state === 'jump') {
+    return
+  }
+  enterState(cat, 'petted', rng)
+}
+
+export function startDrag(cat: Cat, pointerX: number, pointerY: number, rng: RandomSource): void {
+  cat.dragOffsetX = cat.x - pointerX
+  cat.dragOffsetY = cat.y - pointerY
+  enterState(cat, 'held', rng)
+}
+
+export function moveDrag(
+  cat: Cat,
+  pointerX: number,
+  pointerY: number,
+  bounds: StageBounds
+): void {
+  if (cat.state !== 'held') return
+  cat.x = pointerX + cat.dragOffsetX
+  cat.y = pointerY + cat.dragOffsetY
+  clampCatToBounds(cat, bounds)
+}
+
+export function endDrag(cat: Cat, bounds: StageBounds, rng: RandomSource): void {
+  if (cat.state !== 'held') return
+  if (cat.y < bounds.floorY - 1) {
+    enterState(cat, 'fall', rng)
+  } else {
+    cat.y = bounds.floorY
+    enterState(cat, 'idle', rng)
+  }
+}
+
+export function stepSoloCat(
+  cat: Cat,
+  dt: number,
+  bounds: StageBounds,
+  cursor: CursorPoint | null,
+  cursorMoved: boolean,
+  rng: RandomSource
+): StateStepEvents {
+  const events: StateStepEvents = {
+    petted: false,
+    landed: false,
+    watching: false,
+    sleeping: false
+  }
+
+  if (cat.watchCooldown > 0) {
+    cat.watchCooldown = Math.max(0, cat.watchCooldown - dt)
+  }
+
+  cat.stateElapsed += dt
+  cat.animTime += dt
+
+  const phys = stepPhysics(cat, dt, bounds)
+  if (phys.landed) {
+    events.landed = true
+    if (cat.state === 'jump') {
+      const next = pickWeighted(CONFIG.soloWeights.jump, rng)
+      enterState(cat, next, rng)
+      return events
+    }
+    if (cat.state === 'fall') {
+      enterState(cat, 'idle', rng)
+      return events
+    }
+  }
+
+  // Only idle may enter watch, with a cooldown so it does not dominate.
+  if (cat.state === 'idle' && cursor && cursorMoved && cat.watchCooldown <= 0) {
+    const headY = cat.y - bounds.catHalfWidth * 0.7
+    const dx = cursor.x - cat.x
+    const dy = cursor.y - headY
+    const dist = Math.hypot(dx, dy)
+    if (dist <= CONFIG.solo.watchRadiusPt) {
+      enterState(cat, 'watch', rng)
+      cat.lookFrameIndex = pickLookFrameIndex(dx, dy)
+      events.watching = true
+      return events
+    }
+  }
+
+  if (cat.state === 'watch') {
+    if (!cursor) {
+      cat.watchCooldown = CONFIG.solo.watchCooldownSec
+      enterState(cat, 'idle', rng)
+      return events
+    }
+    const headY = cat.y - bounds.catHalfWidth * 0.7
+    const dx = cursor.x - cat.x
+    const dy = cursor.y - headY
+    const dist = Math.hypot(dx, dy)
+    cat.lookFrameIndex = pickLookFrameIndex(dx, dy)
+    cat.pointerIdleTime = cursorMoved ? 0 : cat.pointerIdleTime + dt
+    if (
+      dist > CONFIG.solo.watchRadiusPt ||
+      cat.pointerIdleTime >= CONFIG.solo.watchIdleTimeoutSec ||
+      cat.stateElapsed >= cat.stateDuration
+    ) {
+      cat.watchCooldown = CONFIG.solo.watchCooldownSec
+      enterState(cat, 'idle', rng)
+      return events
+    }
+    events.watching = true
+    return events
+  }
+
+  if (cat.state === 'sleep') {
+    events.sleeping = true
+  }
+
+  if (cat.state === 'held' || cat.state === 'jump' || cat.state === 'fall') {
+    return events
+  }
+
+  if (cat.stateElapsed >= cat.stateDuration) {
+    const energyScale = 0.5 + cat.personality.energy
+    const scaleEnergy = (opts: readonly WeightedOption<CatStateName>[]) =>
+      opts.map((o) =>
+        o.state === 'run' || o.state === 'jump'
+          ? { state: o.state, weight: o.weight * energyScale }
+          : o
+      )
+
+    switch (cat.state) {
+      case 'idle':
+        enterState(cat, pickWeighted(scaleEnergy(CONFIG.soloWeights.idle), rng), rng)
+        break
+      case 'walk':
+        enterState(cat, pickWeighted(scaleEnergy(CONFIG.soloWeights.walk), rng), rng)
+        break
+      case 'run':
+        enterState(cat, pickWeighted(scaleEnergy(CONFIG.soloWeights.run), rng), rng)
+        break
+      case 'groom':
+        enterState(cat, pickWeighted(CONFIG.soloWeights.groom, rng), rng)
+        break
+      case 'loaf':
+        enterState(cat, pickWeighted(CONFIG.soloWeights.loaf, rng), rng)
+        break
+      case 'sleep':
+        enterState(cat, 'stretch', rng)
+        break
+      case 'stretch':
+      case 'petted':
+      case 'flinch':
+      case 'swat':
+      case 'greet':
+        enterState(cat, 'idle', rng)
+        break
+    }
+  }
+
+  return events
+}
