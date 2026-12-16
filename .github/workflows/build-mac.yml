@@ -5,6 +5,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-mac:
     runs-on: macos-latest
@@ -43,3 +46,15 @@ jobs:
           name: StellaAndStufu-macOS-dmg
           path: dist/StellaAndStufu-universal.dmg
           if-no-files-found: error
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v0.1.0"
+          DMG="dist/StellaAndStufu-universal.dmg"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$DMG" --clobber
+          else
+            gh release create "$TAG" "$DMG" --title "Stella & Stufu $TAG" --notes "Universal macOS build (Apple Silicon & Intel)."
+          fi
