@@ -25,12 +25,21 @@ jobs:
       - name: Type-check and run tests
         run: npm run check
 
-      - name: Build universal macOS .app and .dmg
-        run: npx electron-vite build && npx electron-builder --mac --universal
+      - name: Build universal macOS .app
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx electron-vite build && npx electron-builder --mac dir --universal
+
+      - name: Ad-hoc sign .app and create .dmg
+        run: |
+          APP_PATH="dist/mac-universal/Stella & Stufu.app"
+          codesign --force --deep --sign - "$APP_PATH"
+          codesign -dv "$APP_PATH"
+          hdiutil create -volname "Stella & Stufu" -srcfolder "$APP_PATH" -ov -format UDZO "dist/StellaAndStufu-universal.dmg"
 
       - name: Upload DMG artifact
         uses: actions/upload-artifact@v4
         with:
           name: StellaAndStufu-macOS-dmg
-          path: dist/*.dmg
+          path: dist/StellaAndStufu-universal.dmg
           if-no-files-found: error
