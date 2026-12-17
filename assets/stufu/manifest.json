@@ -22,14 +22,6 @@
       "fps": 8,
       "loop": true
     },
-    "run": {
-      "frames": [
-        "run_0.png",
-        "run_1.png"
-      ],
-      "fps": 12,
-      "loop": true
-    },
     "jump": {
       "frames": [
         "jump_0.png",

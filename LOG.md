@@ -1,6 +1,11 @@
 # Log
 Newest entry first. Keep entries short.
 
+## 2026-12-17: Restore smooth run fallback
+**Done**
+- Removed the 2-frame `run.png` extracted from `master.png` (which strobed at 12 fps) and re-sliced `stella` and `stufu` (29 frames each) so `run` falls back to the smooth 6-frame `walk` cycle
+- `npm run check` passes
+
 ## 2026-12-17: Master sheet extraction, copycat & Windows tray icon
 **Done**
 - Extracted `stretch`, `groom`, `swat`, `greet`, `run`, `jump`, and `look` from `art/raw/{stella,stufu}/master.png` and re-sliced via `scripts/slice.py` (31 frames each for `stella` and `stufu`; `stella` kept at 0.9× via `adjust.json`)
