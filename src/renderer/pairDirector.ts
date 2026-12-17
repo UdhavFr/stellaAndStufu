@@ -312,12 +312,17 @@ export function startPairBehaviour(
       state.mode = 'follow'
       state.step = 'act'
       state.stepDuration = randomRange(CONFIG.pair.followMinSec, CONFIG.pair.followMaxSec, rng)
-      state.leaderIndex = rng() < 0.5 ? 0 : 1
+      const dir = (cats[0].x + cats[1].x) / 2 < bounds.width / 2 ? 1 : -1
+      // Pick the cat already further ahead in `dir` as leader so follower starts behind.
+      state.leaderIndex =
+        dir > 0 ? (cats[0].x >= cats[1].x ? 0 : 1) : cats[0].x <= cats[1].x ? 0 : 1
       const leader = cats[state.leaderIndex]
-      const dir = leader.x < bounds.width / 2 ? 1 : -1
+      const follower = cats[state.leaderIndex === 0 ? 1 : 0]
       leader.facing = dir > 0 ? 'right' : 'left'
       leader.vx = dir * CONFIG.physics.walkSpeedPt
       leader.animName = 'walk'
+      follower.facing = leader.facing
+      follower.animName = 'walk'
       break
     }
   }
@@ -713,9 +718,27 @@ export function stepPairDirector(
       const follower = cats[state.leaderIndex === 0 ? 1 : 0]
       stepPhysics(leader, dt, bounds)
       const { minX, maxX } = getHorizontalLimits(bounds)
-      const rawTarget = leader.x - (leader.facing === 'right' ? 1 : -1) * getSpacingPt(bounds)
+      const leaderDir = leader.facing === 'right' ? 1 : -1
+      const spacing = getSpacingPt(bounds)
+      const rawTarget = leader.x - leaderDir * spacing
       const targetX = Math.max(minX, Math.min(maxX, rawTarget))
-      walkToward(follower, targetX, CONFIG.physics.walkSpeedPt * 1.05)
+      const dx = targetX - follower.x
+      const dist = Math.abs(dx)
+
+      if (dist <= 12) {
+        // In formation behind leader: match facing and speed smoothly.
+        follower.facing = leader.facing
+        follower.vx = leader.vx
+        follower.animName = 'walk'
+      } else if (dx * leaderDir < 0 && dist < spacing * 0.75) {
+        // Slightly too close to leader: keep facing the same way and slow down.
+        follower.facing = leader.facing
+        follower.vx = leaderDir * CONFIG.physics.walkSpeedPt * 0.55
+        follower.animName = 'walk'
+      } else {
+        walkToward(follower, targetX, CONFIG.physics.walkSpeedPt * 1.15)
+      }
+
       stepPhysics(follower, dt, bounds)
       if (state.stepElapsed >= state.stepDuration) {
         abortPair(state, cats, bounds, liveliness, rng)
