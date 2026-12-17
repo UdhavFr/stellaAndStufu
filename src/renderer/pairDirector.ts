@@ -103,6 +103,17 @@ function getSpacingPt(bounds: StageBounds): number {
   return bounds.catHalfWidth * 2 * CONFIG.pair.spacingCanvasFraction
 }
 
+function getSafePairTargets(
+  cats: [Cat, Cat],
+  halfGap: number,
+  bounds: StageBounds
+): [number, number] {
+  const { minX, maxX } = getHorizontalLimits(bounds)
+  const rawMid = (cats[0].x + cats[1].x) / 2
+  const mid = Math.max(minX + halfGap, Math.min(maxX - halfGap, rawMid))
+  return [mid - halfGap, mid + halfGap]
+}
+
 function walkToward(cat: Cat, targetX: number, speed: number): boolean {
   const dx = targetX - cat.x
   if (Math.abs(dx) <= 4) {
@@ -448,12 +459,12 @@ export function stepPairDirector(
     case 'mirror':
     case 'copycat': {
       if (state.step === 'approach') {
-        const mid = (cats[0].x + cats[1].x) / 2
         const halfGap = getSpacingPt(bounds) / 2
+        const [tLeft, tRight] = getSafePairTargets(cats, halfGap, bounds)
         const leftIdx = cats[0].x <= cats[1].x ? 0 : 1
         const rightIdx = leftIdx === 0 ? 1 : 0
-        const r0 = walkToward(cats[leftIdx], mid - halfGap, CONFIG.physics.walkSpeedPt)
-        const r1 = walkToward(cats[rightIdx], mid + halfGap, CONFIG.physics.walkSpeedPt)
+        const r0 = walkToward(cats[leftIdx], tLeft, CONFIG.physics.walkSpeedPt)
+        const r1 = walkToward(cats[rightIdx], tRight, CONFIG.physics.walkSpeedPt)
         stepPhysics(cats[0], dt, bounds)
         stepPhysics(cats[1], dt, bounds)
         if ((r0 && r1) || state.stepElapsed >= state.stepDuration) {
@@ -495,12 +506,12 @@ export function stepPairDirector(
 
     case 'cuddle': {
       if (state.step === 'approach') {
-        const mid = (cats[0].x + cats[1].x) / 2
         const halfContact = CONFIG.pair.contactDistancePt * 0.4
+        const [tLeft, tRight] = getSafePairTargets(cats, halfContact, bounds)
         const leftIdx = cats[0].x <= cats[1].x ? 0 : 1
         const rightIdx = leftIdx === 0 ? 1 : 0
-        const r0 = walkToward(cats[leftIdx], mid - halfContact, CONFIG.physics.walkSpeedPt)
-        const r1 = walkToward(cats[rightIdx], mid + halfContact, CONFIG.physics.walkSpeedPt)
+        const r0 = walkToward(cats[leftIdx], tLeft, CONFIG.physics.walkSpeedPt)
+        const r1 = walkToward(cats[rightIdx], tRight, CONFIG.physics.walkSpeedPt)
         stepPhysics(cats[0], dt, bounds)
         stepPhysics(cats[1], dt, bounds)
         if ((r0 && r1) || state.stepElapsed >= state.stepDuration) {
@@ -531,12 +542,12 @@ export function stepPairDirector(
 
     case 'slapFight': {
       if (state.step === 'approach') {
-        const mid = (cats[0].x + cats[1].x) / 2
         const halfContact = CONFIG.pair.contactDistancePt * 0.5
+        const [tLeft, tRight] = getSafePairTargets(cats, halfContact, bounds)
         const leftIdx = cats[0].x <= cats[1].x ? 0 : 1
         const rightIdx = leftIdx === 0 ? 1 : 0
-        const r0 = walkToward(cats[leftIdx], mid - halfContact, CONFIG.physics.runSpeedPt * 0.65)
-        const r1 = walkToward(cats[rightIdx], mid + halfContact, CONFIG.physics.runSpeedPt * 0.65)
+        const r0 = walkToward(cats[leftIdx], tLeft, CONFIG.physics.runSpeedPt * 0.65)
+        const r1 = walkToward(cats[rightIdx], tRight, CONFIG.physics.runSpeedPt * 0.65)
         stepPhysics(cats[0], dt, bounds)
         stepPhysics(cats[1], dt, bounds)
         if ((r0 && r1) || state.stepElapsed >= state.stepDuration) {
@@ -664,6 +675,10 @@ export function stepPairDirector(
         }
       } else if (state.step === 'act') {
         const res = stepPhysics(pouncer, dt, bounds)
+        // Stop horizontal advance if pouncer is within contact distance of target.
+        if (Math.abs(pouncer.x - target.x) <= CONFIG.pair.contactDistancePt) {
+          pouncer.vx = 0
+        }
         if (res.landed && !state.pounceTriggered) {
           state.pounceTriggered = true
           pouncer.vx = 0
@@ -682,12 +697,12 @@ export function stepPairDirector(
 
     case 'greet': {
       if (state.step === 'approach') {
-        const mid = (cats[0].x + cats[1].x) / 2
         const halfGreet = Math.max(CONFIG.pair.contactDistancePt, getSpacingPt(bounds) * 0.92) * 0.5
+        const [tLeft, tRight] = getSafePairTargets(cats, halfGreet, bounds)
         const leftIdx = cats[0].x <= cats[1].x ? 0 : 1
         const rightIdx = leftIdx === 0 ? 1 : 0
-        const r0 = walkToward(cats[leftIdx], mid - halfGreet, CONFIG.physics.walkSpeedPt)
-        const r1 = walkToward(cats[rightIdx], mid + halfGreet, CONFIG.physics.walkSpeedPt)
+        const r0 = walkToward(cats[leftIdx], tLeft, CONFIG.physics.walkSpeedPt)
+        const r1 = walkToward(cats[rightIdx], tRight, CONFIG.physics.walkSpeedPt)
         stepPhysics(cats[0], dt, bounds)
         stepPhysics(cats[1], dt, bounds)
         if ((r0 && r1) || state.stepElapsed >= state.stepDuration) {

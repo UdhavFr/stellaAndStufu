@@ -285,6 +285,19 @@ void Promise.all([loadCatAssets('stella'), loadCatAssets('stufu'), loadCatAssets
   }
 )
 
+function drawGroundShadow(x: number, y: number, sidePt: number, widthScale = 1): void {
+  const heightAboveFloor = Math.max(0, height - y)
+  const airFactor = Math.max(0.25, 1 - heightAboveFloor / 260)
+  const rx = sidePt * 0.32 * widthScale * airFactor
+  const ry = Math.max(3, sidePt * 0.045 * airFactor)
+  ctx.save()
+  ctx.fillStyle = `rgba(0, 0, 0, ${(0.16 * airFactor).toFixed(3)})`
+  ctx.beginPath()
+  ctx.ellipse(x, height - 4, rx, ry, 0, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.restore()
+}
+
 function drawCat(idx: 0 | 1): void {
   const choice = getChoiceForCat(idx)
   if (!choice) return
@@ -295,8 +308,14 @@ function drawCat(idx: 0 | 1): void {
     const dir = cat.facing === 'right' ? 1 : -1
     lungeX = dir * Math.sin(phase * Math.PI) * 14
   }
+  let flinchHopY = 0
+  if (cat.animName === 'flinch') {
+    const t = Math.min(1, cat.animTime / CONFIG.pair.flinchDurationSec)
+    flinchHopY = -Math.sin(t * Math.PI) * 5
+  }
+  drawGroundShadow(cat.x + lungeX, cat.y, getCanvasSidePt())
   ctx.save()
-  ctx.translate(cat.x + lungeX, cat.y)
+  ctx.translate(cat.x + lungeX, cat.y + flinchHopY)
   if (choice.mirror) {
     ctx.scale(-1, 1)
   }
@@ -319,6 +338,7 @@ function drawCuddlePair(): void {
       const frame = pairAssets.frames.get(resolved.def.frames[idx])
       if (frame) {
         const rect = getCuddleDrawRect()
+        drawGroundShadow(pair.pairCenterX, height, getCanvasSidePt(), 1.35)
         ctx.drawImage(frame.image, rect.x, rect.y, rect.w, rect.h)
         return
       }
@@ -418,6 +438,35 @@ function computeRenderSignature(): string {
   ].join('|')
 }
 
+function applySoloSpacing(dt: number, bounds: StageBounds): void {
+  if (pair.mode !== 'none' || !settings.showStella || !settings.showStufu) return
+  const onFloor0 = stella.state !== 'held' && stella.state !== 'jump' && stella.state !== 'fall'
+  const onFloor1 = stufu.state !== 'held' && stufu.state !== 'jump' && stufu.state !== 'fall'
+  if (!onFloor0 || !onFloor1) return
+  // Allow walking cats to cross for drive-by bap.
+  if (stella.state === 'walk' && stufu.state === 'walk') return
+
+  const minSpacing = getCanvasSidePt() * CONFIG.pair.spacingCanvasFraction * 0.75
+  const dx = stufu.x - stella.x
+  const dist = Math.abs(dx)
+  if (dist >= minSpacing) return
+
+  const dir = dx >= 0 ? 1 : -1
+  const push = Math.min((minSpacing - dist) * 0.5, 45 * dt)
+  const stellaFixed = stella.state === 'sleep' || stella.state === 'loaf'
+  const stufuFixed = stufu.state === 'sleep' || stufu.state === 'loaf'
+  if (!stellaFixed && stufuFixed) {
+    stella.x -= dir * push * 2
+  } else if (stellaFixed && !stufuFixed) {
+    stufu.x += dir * push * 2
+  } else {
+    stella.x -= dir * push
+    stufu.x += dir * push
+  }
+  clampCatToBounds(stella, bounds)
+  clampCatToBounds(stufu, bounds)
+}
+
 function draw(): void {
   const sig = computeRenderSignature()
   if (!dirty && sig === lastRenderSignature && particles.particles.length === 0) {
@@ -430,7 +479,14 @@ function draw(): void {
   if (pair.mode === 'cuddle' && pair.pairArt !== null && settings.showStella && settings.showStufu) {
     drawCuddlePair()
   } else {
-    const order: (0 | 1)[] = pair.frontCatName === 'stella' ? [1, 0] : [0, 1]
+    let order: (0 | 1)[] = [0, 1]
+    if (pair.frontCatName === 'stella') {
+      order = [1, 0]
+    } else if (pair.frontCatName === 'stufu') {
+      order = [0, 1]
+    } else if (stella.state === 'jump' || stella.state === 'held' || stella.state === 'walk') {
+      order = [1, 0]
+    }
     for (const idx of order) {
       drawCat(idx)
     }
@@ -500,6 +556,7 @@ function tick(now: number): void {
       }
 
       cursorMoved = false
+      applySoloSpacing(stepSec, bounds)
 
       const pairEv = stepPairDirector(
         pair,
