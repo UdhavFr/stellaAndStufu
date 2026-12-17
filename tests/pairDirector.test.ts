@@ -187,4 +187,33 @@ describe('pairDirector', () => {
       expect(pair.mode).toBe('none')
     }
   })
+
+  it('launches pounce on a ballistic arc that lands near the target', () => {
+    const rng = mulberry32(707)
+    const stella = createCat('stella', 350, BOUNDS.floorY)
+    const stufu = createCat('stufu', 650, BOUNDS.floorY)
+    const pair = createPairDirectorState(rng)
+
+    startPairBehaviour(pair, 'pounce', [stella, stufu], BOUNDS, rng)
+    let pounceLanded = false
+    for (let i = 0; i < 600; i++) {
+      const ev = stepPairDirector(
+        pair,
+        [stella, stufu],
+        true,
+        false,
+        'lively',
+        BOUNDS,
+        1 / 60,
+        ['idle', 'idle'],
+        rng
+      )
+      if (ev.pounceLandedAt) {
+        pounceLanded = true
+        expect(Math.abs(stella.x - stufu.x)).toBeLessThanOrEqual(120)
+        break
+      }
+    }
+    expect(pounceLanded).toBe(true)
+  })
 })

@@ -1,7 +1,7 @@
 import { CONFIG } from '../shared/config'
 import type { CatStateName, CursorPoint } from '../shared/types'
 import type { Cat, Facing } from './cat'
-import { clampCatToBounds, stepPhysics, type StageBounds } from './physics'
+import { clampCatToBounds, stepPhysics, stepVisualSpring, type StageBounds } from './physics'
 
 export type RandomSource = () => number
 
@@ -85,14 +85,14 @@ export function enterState(
 
   switch (next) {
     case 'idle':
-      cat.vx = 0
+      cat.targetVx = 0
       cat.vy = 0
       cat.animName = 'idle'
       cat.stateDuration = randomRange(CONFIG.solo.idleMinSec, CONFIG.solo.idleMaxSec, rng)
       break
     case 'walk': {
       cat.facing = pickFacing(rng, cat.x, bounds)
-      cat.vx = (cat.facing === 'right' ? 1 : -1) * CONFIG.physics.walkSpeedPt
+      cat.targetVx = (cat.facing === 'right' ? 1 : -1) * CONFIG.physics.walkSpeedPt
       cat.vy = 0
       cat.animName = 'walk'
       cat.stateDuration = randomRange(CONFIG.solo.walkMinSec, CONFIG.solo.walkMaxSec, rng)
@@ -100,7 +100,7 @@ export function enterState(
     }
     case 'run': {
       cat.facing = pickFacing(rng, cat.x, bounds)
-      cat.vx = (cat.facing === 'right' ? 1 : -1) * CONFIG.physics.runSpeedPt
+      cat.targetVx = (cat.facing === 'right' ? 1 : -1) * CONFIG.physics.runSpeedPt
       cat.vy = 0
       cat.animName = 'run'
       cat.stateDuration = randomRange(CONFIG.solo.runMinSec, CONFIG.solo.runMaxSec, rng)
@@ -111,43 +111,46 @@ export function enterState(
         cat.facing = pickFacing(rng, cat.x, bounds)
         cat.vx = (cat.facing === 'right' ? 1 : -1) * CONFIG.physics.jumpHorizontalSpeedPt
       }
+      cat.targetVx = cat.vx
       cat.vy = -CONFIG.physics.jumpVelocityPt
+      cat.scaleY = CONFIG.visual.takeoffSquashY
+      cat.scaleX = CONFIG.visual.takeoffStretchX
       cat.animName = 'jump'
       cat.stateDuration = 10 // ends on landing
       break
     }
     case 'groom':
-      cat.vx = 0
+      cat.targetVx = 0
       cat.vy = 0
       cat.animName = 'groom'
       cat.stateDuration = randomRange(CONFIG.solo.groomMinSec, CONFIG.solo.groomMaxSec, rng)
       break
     case 'loaf':
-      cat.vx = 0
+      cat.targetVx = 0
       cat.vy = 0
       cat.animName = 'loaf'
       cat.stateDuration = randomRange(CONFIG.solo.loafMinSec, CONFIG.solo.loafMaxSec, rng)
       break
     case 'sleep':
-      cat.vx = 0
+      cat.targetVx = 0
       cat.vy = 0
       cat.animName = 'sleep'
       cat.stateDuration = randomRange(CONFIG.solo.sleepMinSec, CONFIG.solo.sleepMaxSec, rng)
       break
     case 'stretch':
-      cat.vx = 0
+      cat.targetVx = 0
       cat.vy = 0
       cat.animName = 'stretch'
       cat.stateDuration = CONFIG.solo.stretchSec
       break
     case 'petted':
-      cat.vx = 0
+      cat.targetVx = 0
       cat.vy = 0
       cat.animName = 'greet'
       cat.stateDuration = CONFIG.solo.pettedSec
       break
     case 'watch':
-      cat.vx = 0
+      cat.targetVx = 0
       cat.vy = 0
       cat.animName = 'look'
       cat.pointerIdleTime = 0
@@ -155,29 +158,35 @@ export function enterState(
       break
     case 'held':
       cat.vx = 0
+      cat.targetVx = 0
       cat.vy = 0
+      cat.dragVx = 0
+      cat.dragVy = 0
       cat.animName = 'held'
       cat.stateDuration = Number.POSITIVE_INFINITY
       break
     case 'fall':
-      cat.vx = 0
+      cat.targetVx = 0
       cat.animName = 'jump'
       cat.stateDuration = 10 // ends on landing
       break
     case 'flinch':
       cat.vx = 0
+      cat.targetVx = 0
       cat.vy = 0
       cat.animName = 'flinch'
       cat.stateDuration = CONFIG.pair.flinchDurationSec
       break
     case 'swat':
       cat.vx = 0
+      cat.targetVx = 0
       cat.vy = 0
       cat.animName = 'swat'
       cat.stateDuration = CONFIG.pair.slapHitDurationSec
       break
     case 'greet':
       cat.vx = 0
+      cat.targetVx = 0
       cat.vy = 0
       cat.animName = 'greet'
       cat.stateDuration = CONFIG.pair.greetDurationSec
@@ -202,18 +211,35 @@ export function moveDrag(
   cat: Cat,
   pointerX: number,
   pointerY: number,
-  bounds: StageBounds
+  bounds: StageBounds,
+  dt = 1 / 60
 ): void {
   if (cat.state !== 'held') return
+  const prevX = cat.x
+  const prevY = cat.y
   cat.x = pointerX + cat.dragOffsetX
   cat.y = pointerY + cat.dragOffsetY
   clampCatToBounds(cat, bounds)
+  const safeDt = Math.max(0.004, dt)
+  const instVx = (cat.x - prevX) / safeDt
+  const instVy = (cat.y - prevY) / safeDt
+  cat.dragVx = cat.dragVx * 0.65 + instVx * 0.35
+  cat.dragVy = cat.dragVy * 0.65 + instVy * 0.35
 }
 
 export function endDrag(cat: Cat, bounds: StageBounds, rng: RandomSource): void {
   if (cat.state !== 'held') return
   if (cat.y < bounds.floorY - 1) {
+    const maxThrow = CONFIG.physics.maxThrowSpeedPt
+    const scale = CONFIG.physics.throwVelocityScale
+    const throwVx = Math.max(-maxThrow, Math.min(maxThrow, cat.dragVx * scale))
+    const throwVy = Math.max(-maxThrow, Math.min(maxThrow, cat.dragVy * scale))
     enterState(cat, 'fall', rng)
+    cat.vx = throwVx
+    cat.vy = throwVy
+    if (Math.abs(throwVx) > 30) {
+      cat.facing = throwVx >= 0 ? 'right' : 'left'
+    }
   } else {
     cat.y = bounds.floorY
     enterState(cat, 'idle', rng)
@@ -243,6 +269,7 @@ export function stepSoloCat(
   cat.animTime += dt
 
   const phys = stepPhysics(cat, dt, bounds)
+  stepVisualSpring(cat, dt)
   if (phys.landed) {
     events.landed = true
     if (cat.state === 'jump') {

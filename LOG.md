@@ -1,6 +1,20 @@
 # Log
 Newest entry first. Keep entries short.
 
+## 2026-12-17: Airborne opacity, subtle breathing & situational spacing
+**Done**
+- Reduced `sleepBreathAmpY` (`0.012`) and `loafBreathAmpY` (`0.007`) in [src/shared/config.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/shared/config.ts) for gentler resting breathing
+- Added altitude-scaled airborne opacity (`airborneMinOpacity: 0.84`) during jumps and falls in [src/renderer/loop.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/renderer/loop.ts)
+- Moved `applySoloSpacing` to [src/renderer/physics.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/renderer/physics.ts) so moving cats pass cleanly past each other and stationary cats, `run`ning cats nudge awake stationary cats forward, and only overlapping stationary cats gently separate
+- Added spacing unit tests in [tests/stateMachine.test.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/tests/stateMachine.test.ts); `npm run check` (tsc + 25 Vitest tests) and `npm run build` pass
+
+## 2026-12-17: Physics, soft contact shadow & visual polish
+**Done**
+- Replaced the hard-edged ellipse shadow in [src/renderer/loop.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/renderer/loop.ts) with a cached two-layer radial-gradient contact shadow scaled by pose width, `scaleX`, and height above floor
+- Added procedural squash/stretch springs, airborne stretch, landing squash, and `sleep`/`loaf`/`cuddle` breathing in [src/renderer/physics.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/renderer/physics.ts) and [src/renderer/cat.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/renderer/cat.ts) (with all tunables in [src/shared/config.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/shared/config.ts))
+- Added velocity-scaled `run` cadence in [src/renderer/animator.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/renderer/animator.ts), smooth ground acceleration/deceleration, drag dangle tilt & throw momentum in [src/renderer/stateMachine.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/renderer/stateMachine.ts), ballistic `pounce` arc in [src/renderer/pairDirector.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/renderer/pairDirector.ts), and `dust`/`swipe` micro-particles in [src/renderer/particles.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/renderer/particles.ts)
+- Added tests for landing squash, drag throw arc, and ballistic `pounce` in [tests/stateMachine.test.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/tests/stateMachine.test.ts) and [tests/pairDirector.test.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/tests/pairDirector.test.ts); `npm run check` (tsc + 24 Vitest tests) and `npm run build` pass
+
 ## 2026-12-17: Cat-realism & rendering optimizations
 **Done**
 - Edge-aware facing in [src/renderer/stateMachine.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/renderer/stateMachine.ts) so cats near screen edges walk/run/jump inward instead of straight into walls

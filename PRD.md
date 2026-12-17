@@ -6,13 +6,13 @@ Make the two cats feel alive on a Mac desktop without ever getting in the way of
 ## Solo behaviours (each cat)
 | Behaviour | Requirement |
 |---|---|
-| Walk, run | Along the floor (top of the Dock), turning at screen edges |
-| Jump | A physics arc that lands back on the floor |
-| Sleep | Curled, slow breathing, rising "z" particles; a click wakes the cat |
+| Walk, run | Along the floor (top of the Dock), turning at screen edges, with smooth acceleration and stride-matched run cadence |
+| Jump | A physics arc with takeoff/landing squash-and-stretch, subtle airborne opacity, dust puffs, and landing back on the floor |
+| Sleep | Curled, slow subtle breathing, rising "z" particles; a click wakes the cat |
 | Groom, stretch, loaf | Occur naturally between other actions |
 | Watch pointer | Sits and turns its head toward a nearby pointer; a small sparkle appears |
 | Pet | A click gives hearts and a happy pose |
-| Drag | Pick up with the mouse; on release the cat falls and lands |
+| Drag | Pick up with the mouse (tilts gently with movement); on release carries throw momentum into a fall and lands |
 
 ## Pair behaviours
 These three are the heart of Stella and Stufu and happen most often.

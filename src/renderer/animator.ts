@@ -1,4 +1,5 @@
 import type { CatManifest } from '../shared/types'
+import { CONFIG } from '../shared/config'
 import type { Cat } from './cat'
 import type { LoadedCatAssets, LoadedFrame } from './assets'
 import { pickJumpFrameIndex } from './stateMachine'
@@ -48,8 +49,14 @@ export function selectCatFrame(
     frameIndex = Math.max(0, Math.min(frames.length - 1, jumpIdx))
   } else {
     const baseFps = resolved.def.fps > 0 ? resolved.def.fps : 1
-    const fps =
+    let fps =
       resolved.sourceName === 'groom' && frames.length <= 2 ? Math.min(baseFps, 2) : baseFps
+    if (
+      (cat.state === 'run' || cat.animName === 'run') &&
+      resolved.sourceName === 'walk'
+    ) {
+      fps *= CONFIG.visual.runWalkFpsMultiplier
+    }
     const rawIdx = Math.floor(cat.animTime * fps)
     frameIndex = resolved.def.loop
       ? rawIdx % frames.length

@@ -51,11 +51,12 @@ receiving mouse events while it is ignoring them.
 
 ## Loop and rendering
 - Update at a fixed 60 Hz step; clamp long gaps after sleep or wake.
-- Redraw only when a frame, position or particle changes. Slow to about 10 Hz when
-  all cats sleep.
+- Redraw only when a frame, position, procedural transform, or particle changes. Slow to about 10 Hz when all cats sleep.
 - Size the canvas by `devicePixelRatio`. Use high-quality smoothing.
-- Canvas side on screen: small 150 pt, medium 190 pt, large 240 pt. Scale the
-  `anchor` to match. Mirror the frame when facing left.
+- Canvas side on screen: small 150 pt, medium 190 pt, large 240 pt. Scale the `anchor` to match. Mirror the frame when facing left.
+- Render a cached two-layer radial-gradient contact shadow beneath each cat (and combined cuddle drawing), scaled by pose width, `scaleX`, and height above the floor.
+- Apply procedural spring transforms (`scaleX`, `scaleY`, `tiltRad`) around the floor anchor for takeoff/landing squash-and-stretch, airborne stretch, drag dangle tilt, and subtle `sleep`/`loaf`/`cuddle` breathing.
+- Subtly reduce opacity while airborne (`jump`/`fall`, not `held`) based on height above the floor.
 
 ## Assets
 Each `assets/<name>/manifest.json`:
@@ -67,7 +68,7 @@ Each `assets/<name>/manifest.json`:
 pick by pointer angle. `jump` frames are: crouch, rising, falling, landing, chosen
 by phase and vertical speed. `assets/pair/` holds the combined cuddle drawings, on a 768×512 canvas.
 
-Fallbacks when an animation is missing: run → walk → idle; jump → run; look, greet,
+Fallbacks when an animation is missing: run → walk (with scaled FPS so stride matches run speed) → idle; jump → run; look, greet,
 held, startled, stretch → idle; flinch → startled → idle;
 swat → idle with a short forward lunge in code; groom → idle; loaf → sleep → idle; walk → idle.
 Without `idle`, use the first frame found. Pair art fallbacks: snuggle → cuddle;
@@ -91,7 +92,7 @@ overlapping.
 | fall | until landing | idle |
 
 Only idle may enter watch, with a cooldown so it does not dominate.
-Speeds: walk 60 pt/s, run 260 pt/s. Gravity 1800 pt/s². Jump velocity 650 pt/s.
+Speeds: walk 60 pt/s, run 260 pt/s, with smooth ground acceleration/deceleration. Gravity 1800 pt/s². Jump velocity 650 pt/s. Dragging tracks smoothed pointer velocity for dangle tilt and carries damped throw momentum into `fall` (with light air drag) on release. Landing, `run` takeoff, and `pounce` landing spawn dust puff particles.
 
 ## Pair director
 Controls both cats during a joint behaviour. Each behaviour is a list of steps
@@ -124,15 +125,16 @@ Controls both cats during a joint behaviour. Each behaviour is a list of steps
 ### Slap fight and drive-by
 - Attacker: chosen by `hitsFirst`. Turns alternate, sometimes with a double hit.
 - `swat` frames are: paw raised, swinging, contact, drawing back. On the contact
-  frame, show an impact mark and switch the other cat to `flinch` for 0.35 s with a
+  frame, show an impact mark and paw-swipe arc, and switch the other cat to `flinch` for 0.35 s with a
   6 pt recoil.
 - The attacker draws in front. Contact distance is a config value, tuned with real art.
+- `pounce` computes launch horizontal velocity from flight time so the pouncer lands cleanly within contact distance.
 - Ending: back off 40, chase 20, cuddle 40.
 - Drive-by: when two walking cats cross, chance 0.25 of one swat, then both carry on.
 
 ### Spacing
-Except while cuddling or at contact, keep about 0.6 canvas-widths between centres.
-The cat further back draws first.
+Except while cuddling or at contact, solo spacing is situational: moving (`walk`/`run`) cats pass freely past each other and stationary cats (with `run`ning cats nudging awake stationary cats in the runner's direction), while overlapping stationary cats gently separate (about 0.6 canvas-widths × 0.75, keeping `sleep`/`loaf` more anchored).
+The cat further back draws first (moving/airborne cats draw in front).
 
 ## Settings
 JSON in `app.getPath('userData')`, falling back to defaults if damaged.

@@ -42,7 +42,53 @@ export const CONFIG = {
     gravityPt: 1800,
     jumpVelocityPt: 650,
     edgeMarginPt: 12,
-    jumpHorizontalSpeedPt: 140
+    jumpHorizontalSpeedPt: 140,
+    groundAccelPt: 700,
+    groundDecelPt: 900,
+    airDrag: 0.6,
+    dragTiltFactor: 0.00045,
+    dragMaxTiltRad: 0.26,
+    throwVelocityScale: 0.55,
+    maxThrowSpeedPt: 750
+  },
+
+  /** Procedural visual polish (squash/stretch, breathing, run cadence). */
+  visual: {
+    squashStiffness: 260,
+    squashDamping: 18,
+    takeoffSquashY: 0.88,
+    takeoffStretchX: 1.12,
+    landSquashY: 0.84,
+    landStretchX: 1.16,
+    airStretchFactor: 0.00012,
+    maxAirStretch: 0.08,
+    breathHz: 0.35,
+    sleepBreathAmpY: 0.012,
+    loafBreathAmpY: 0.007,
+    airborneMinOpacity: 0.84,
+    airborneOpacityHeightPt: 180,
+    runWalkFpsMultiplier: 1.85
+  },
+
+  /** Soft radial-gradient contact shadow settings. */
+  shadow: {
+    offsetY: 2,
+    umbraOpacity: 0.24,
+    penumbraOpacity: 0.16,
+    maxAirHeightPt: 280,
+    minAirFactor: 0.2,
+    poseWidthScale: {
+      sleep: 1.25,
+      loaf: 1.15,
+      stretch: 1.3,
+      cuddle: 1.45,
+      idle: 0.9,
+      look: 0.9,
+      groom: 0.92,
+      walk: 1.0,
+      run: 1.05,
+      jump: 0.95
+    } as Record<string, number>
   },
 
   /** Solo state machine durations (seconds) and interaction thresholds. */
@@ -168,6 +214,8 @@ export const CONFIG = {
     heartBurstCount: 5,
     heartLifeSec: 1.3,
     sparkleIntervalSec: 0.7,
-    sparkleLifeSec: 0.8
+    sparkleLifeSec: 0.8,
+    dustLifeSec: 0.35,
+    swipeLifeSec: 0.22
   }
 } as const

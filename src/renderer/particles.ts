@@ -1,6 +1,6 @@
 import { CONFIG } from '../shared/config'
 
-export type ParticleKind = 'z' | 'heart' | 'sparkle'
+export type ParticleKind = 'z' | 'heart' | 'sparkle' | 'dust' | 'swipe'
 
 export interface Particle {
   kind: ParticleKind
@@ -11,6 +11,7 @@ export interface Particle {
   age: number
   life: number
   scale: number
+  dir?: number
 }
 
 export class ParticleSystem {
@@ -55,6 +56,36 @@ export class ParticleSystem {
       age: 0,
       life: CONFIG.particles.sparkleLifeSec,
       scale: 1
+    })
+  }
+
+  spawnDust(x: number, y: number, dir = 0, count = 4, rng: () => number = Math.random): void {
+    for (let i = 0; i < count; i++) {
+      const spread = dir !== 0 ? -dir * (18 + rng() * 28) : (rng() - 0.5) * 60
+      this.particles.push({
+        kind: 'dust',
+        x: x + (rng() - 0.5) * 18,
+        y: y - 2 - rng() * 4,
+        vx: spread,
+        vy: -10 - rng() * 18,
+        age: 0,
+        life: CONFIG.particles.dustLifeSec * (0.8 + rng() * 0.4),
+        scale: 0.7 + rng() * 0.5
+      })
+    }
+  }
+
+  spawnSwipeArc(x: number, y: number, dir: number): void {
+    this.particles.push({
+      kind: 'swipe',
+      x,
+      y,
+      vx: dir * 18,
+      vy: 0,
+      age: 0,
+      life: CONFIG.particles.swipeLifeSec,
+      scale: 1,
+      dir
     })
   }
 
@@ -115,6 +146,27 @@ export class ParticleSystem {
         ctx.quadraticCurveTo(0, 0, -r, 0)
         ctx.quadraticCurveTo(0, 0, 0, -r)
         ctx.fill()
+        ctx.stroke()
+      } else if (p.kind === 'dust') {
+        const r = (4 + t * 5) * p.scale
+        ctx.globalAlpha = alpha * 0.45
+        ctx.fillStyle = 'rgba(225, 228, 235, 0.9)'
+        ctx.beginPath()
+        ctx.arc(0, 0, r, 0, Math.PI * 2)
+        ctx.fill()
+      } else if (p.kind === 'swipe') {
+        const d = p.dir ?? 1
+        const r = 18 + t * 8
+        ctx.globalAlpha = alpha * 0.85
+        ctx.strokeStyle = '#ffffff'
+        ctx.lineWidth = 3 * (1 - t * 0.5)
+        ctx.lineCap = 'round'
+        ctx.beginPath()
+        if (d >= 0) {
+          ctx.arc(0, 0, r, -Math.PI * 0.45, Math.PI * 0.25)
+        } else {
+          ctx.arc(0, 0, r, Math.PI * 0.75, Math.PI * 1.45)
+        }
         ctx.stroke()
       }
 

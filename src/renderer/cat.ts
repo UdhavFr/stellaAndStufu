@@ -29,6 +29,21 @@ export interface Cat {
   sharedPhase: number | null
   /** Forward lunge offset in pt when swat falls back to idle. */
   lungeOffset: number
+  /** Desired horizontal velocity for smooth ground acceleration/deceleration. */
+  targetVx: number
+  /** Procedural squash & stretch scale and spring velocities. */
+  scaleX: number
+  scaleY: number
+  scaleVx: number
+  scaleVy: number
+  /** Procedural body tilt in radians (e.g. dangle while held). */
+  tiltRad: number
+  tiltV: number
+  /** Continuous breathing phase (radians) for sleep/loaf. */
+  breathPhase: number
+  /** Smoothed pointer velocity while dragging (pt/s). */
+  dragVx: number
+  dragVy: number
 }
 
 export function createCat(
@@ -56,6 +71,16 @@ export function createCat(
     dragOffsetY: 0,
     personality: { ...personality },
     sharedPhase: null,
-    lungeOffset: 0
+    lungeOffset: 0,
+    targetVx: 0,
+    scaleX: 1,
+    scaleY: 1,
+    scaleVx: 0,
+    scaleVy: 0,
+    tiltRad: 0,
+    tiltV: 0,
+    breathPhase: 0,
+    dragVx: 0,
+    dragVy: 0
   }
 }

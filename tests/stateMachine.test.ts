@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createCat } from '../src/renderer/cat'
-import { getHorizontalLimits, type StageBounds } from '../src/renderer/physics'
+import { applySoloSpacing, getHorizontalLimits, type StageBounds } from '../src/renderer/physics'
 import {
   endDrag,
   enterState,
@@ -142,5 +142,83 @@ describe('solo stateMachine', () => {
     expect(pickLookFrameIndex(-100, 0)).toBe(0) // left
     expect(pickLookFrameIndex(100, 0)).toBe(4) // right
     expect(pickLookFrameIndex(0, -100)).toBe(2) // up
+  })
+
+  it('applies landing squash and springs back to neutral scale', () => {
+    const rng = mulberry32(19)
+    const cat = createCat('stella', 400, BOUNDS.floorY)
+    enterState(cat, 'jump', rng)
+    expect(cat.scaleY).toBeLessThan(1)
+
+    let landed = false
+    for (let i = 0; i < 180; i++) {
+      const ev = stepSoloCat(cat, 1 / 60, BOUNDS, null, false, rng)
+      if (ev.landed) {
+        landed = true
+        expect(cat.scaleY).toBeLessThan(0.9)
+        expect(cat.scaleX).toBeGreaterThan(1.05)
+        break
+      }
+    }
+    expect(landed).toBe(true)
+
+    for (let i = 0; i < 60; i++) {
+      stepSoloCat(cat, 1 / 60, BOUNDS, null, false, rng)
+    }
+    expect(Math.abs(cat.scaleX - 1)).toBeLessThan(0.05)
+    expect(Math.abs(cat.scaleY - 1)).toBeLessThan(0.05)
+  })
+
+  it('carries throw momentum on drag release and arcs to floor', () => {
+    const rng = mulberry32(23)
+    const cat = createCat('stella', 400, BOUNDS.floorY)
+    startDrag(cat, 400, BOUNDS.floorY, rng)
+    moveDrag(cat, 440, 350, BOUNDS, 1 / 60)
+    moveDrag(cat, 480, 330, BOUNDS, 1 / 60)
+    expect(cat.dragVx).toBeGreaterThan(0)
+
+    endDrag(cat, BOUNDS, rng)
+    expect(cat.state).toBe('fall')
+    expect(cat.vx).toBeGreaterThan(0)
+    const startX = cat.x
+
+    for (let i = 0; i < 180; i++) {
+      const ev = stepSoloCat(cat, 1 / 60, BOUNDS, null, false, rng)
+      if (ev.landed) break
+    }
+    expect(cat.y).toBe(BOUNDS.floorY)
+    expect(cat.x).toBeGreaterThan(startX)
+  })
+
+  it('allows moving cats to pass each other and nudges awake stationary cats on run', () => {
+    const stella = createCat('stella', 500, BOUNDS.floorY)
+    const stufu = createCat('stufu', 515, BOUNDS.floorY)
+
+    // Both walking: pass freely without pushing backward
+    stella.state = 'walk'
+    stella.vx = 60
+    stufu.state = 'walk'
+    stufu.vx = -60
+    applySoloSpacing([stella, stufu], 1 / 60, BOUNDS, 85)
+    expect(stella.x).toBe(500)
+    expect(stufu.x).toBe(515)
+
+    // One running past an idle cat: runner is not blocked, idle cat is nudged in runner direction
+    stella.state = 'run'
+    stella.vx = 260
+    stufu.state = 'idle'
+    stufu.vx = 0
+    applySoloSpacing([stella, stufu], 0.1, BOUNDS, 85)
+    expect(stella.x).toBe(500)
+    expect(stufu.x).toBeGreaterThan(515)
+
+    // Both stationary and overlapping: separate smoothly
+    stella.state = 'idle'
+    stella.x = 500
+    stufu.state = 'idle'
+    stufu.x = 510
+    applySoloSpacing([stella, stufu], 0.1, BOUNDS, 85)
+    expect(stella.x).toBeLessThan(500)
+    expect(stufu.x).toBeGreaterThan(510)
   })
 })

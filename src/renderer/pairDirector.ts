@@ -27,6 +27,8 @@ export interface PairStepEvents {
   spawnSharedZ: boolean
   spawnHeartsAt: { x: number; y: number } | null
   impactTriggered: boolean
+  pounceLandedAt: { x: number; y: number } | null
+  swipeAt: { x: number; y: number; dir: number } | null
 }
 
 export interface PairDirectorState {
@@ -119,10 +121,11 @@ function walkToward(cat: Cat, targetX: number, speed: number): boolean {
   if (Math.abs(dx) <= 4) {
     cat.x = targetX
     cat.vx = 0
+    cat.targetVx = 0
     return true
   }
   cat.facing = dx > 0 ? 'right' : 'left'
-  cat.vx = (dx > 0 ? 1 : -1) * speed
+  cat.targetVx = (dx > 0 ? 1 : -1) * speed
   cat.animName = speed >= CONFIG.physics.runSpeedPt ? 'run' : 'walk'
   return false
 }
@@ -205,6 +208,7 @@ export function startPairBehaviour(
   for (const cat of cats) {
     cat.sharedPhase = null
     cat.vx = 0
+    cat.targetVx = 0
     cat.vy = 0
     cat.y = bounds.floorY
   }
@@ -300,9 +304,11 @@ export function startPairBehaviour(
       const dir = runner.x < bounds.width / 2 ? 1 : -1
       runner.facing = dir > 0 ? 'right' : 'left'
       runner.vx = dir * CONFIG.physics.runSpeedPt
+      runner.targetVx = runner.vx
       runner.animName = 'run'
       chaser.facing = runner.facing
       chaser.vx = dir * CONFIG.physics.runSpeedPt * 0.95
+      chaser.targetVx = chaser.vx
       chaser.animName = 'run'
       break
     }
@@ -331,6 +337,7 @@ export function startPairBehaviour(
       const follower = cats[state.leaderIndex === 0 ? 1 : 0]
       leader.facing = dir > 0 ? 'right' : 'left'
       leader.vx = dir * CONFIG.physics.walkSpeedPt
+      leader.targetVx = leader.vx
       leader.animName = 'walk'
       follower.facing = leader.facing
       follower.animName = 'walk'
@@ -371,7 +378,9 @@ export function stepPairDirector(
   const events: PairStepEvents = {
     spawnSharedZ: false,
     spawnHeartsAt: null,
-    impactTriggered: false
+    impactTriggered: false,
+    pounceLandedAt: null,
+    swipeAt: null
   }
 
   if (state.impactMark) {
@@ -582,10 +591,17 @@ export function stepPairDirector(
         if (!state.hitContactTriggered && phase >= CONFIG.pair.slapContactPhase) {
           state.hitContactTriggered = true
           events.impactTriggered = true
+          const impactX = (attacker.x + defender.x) / 2
+          const impactY = bounds.floorY - bounds.catHalfWidth * 0.75
           state.impactMark = {
-            x: (attacker.x + defender.x) / 2,
-            y: bounds.floorY - bounds.catHalfWidth * 0.75,
+            x: impactX,
+            y: impactY,
             timer: CONFIG.pair.impactMarkDurationSec
+          }
+          events.swipeAt = {
+            x: impactX,
+            y: impactY,
+            dir: defender.x >= attacker.x ? 1 : -1
           }
           defender.animName = 'flinch'
           defender.sharedPhase = null
@@ -614,9 +630,11 @@ export function stepPairDirector(
               const rightIdx = leftIdx === 0 ? 1 : 0
               cats[leftIdx].facing = 'left'
               cats[leftIdx].vx = -CONFIG.physics.walkSpeedPt
+              cats[leftIdx].targetVx = cats[leftIdx].vx
               cats[leftIdx].animName = 'walk'
               cats[rightIdx].facing = 'right'
               cats[rightIdx].vx = CONFIG.physics.walkSpeedPt
+              cats[rightIdx].targetVx = cats[rightIdx].vx
               cats[rightIdx].animName = 'walk'
             }
           } else {
@@ -641,13 +659,14 @@ export function stepPairDirector(
     case 'chase': {
       const runner = cats[state.leaderIndex]
       const chaser = cats[state.leaderIndex === 0 ? 1 : 0]
+      runner.targetVx = (runner.facing === 'right' ? 1 : -1) * CONFIG.physics.runSpeedPt
       stepPhysics(runner, dt, bounds)
       const { minX, maxX } = getHorizontalLimits(bounds)
       const rawTarget = runner.x - (runner.facing === 'right' ? 1 : -1) * getSpacingPt(bounds)
       const targetX = Math.max(minX, Math.min(maxX, rawTarget))
       const dx = targetX - chaser.x
       chaser.facing = dx >= 0 ? 'right' : 'left'
-      chaser.vx = Math.sign(dx || 1) * CONFIG.physics.runSpeedPt * 0.95
+      chaser.targetVx = Math.sign(dx || 1) * CONFIG.physics.runSpeedPt * 0.95
       chaser.animName = 'run'
       stepPhysics(chaser, dt, bounds)
       if (state.stepElapsed >= state.stepDuration) {
@@ -668,22 +687,29 @@ export function stepPairDirector(
           state.stepElapsed = 0
           state.stepDuration = CONFIG.pair.pounceDurationSec
           pouncer.facing = target.x >= pouncer.x ? 'right' : 'left'
-          pouncer.vx = (pouncer.facing === 'right' ? 1 : -1) * CONFIG.physics.runSpeedPt * 0.85
-          pouncer.vy = -CONFIG.physics.jumpVelocityPt * 0.75
+          const dir = pouncer.facing === 'right' ? 1 : -1
+          const launchVy = -CONFIG.physics.jumpVelocityPt * 0.75
+          const flightTimeSec = (2 * Math.abs(launchVy)) / CONFIG.physics.gravityPt
+          const landTargetX = target.x - dir * (CONFIG.pair.contactDistancePt * 0.85)
+          const rawVx = (landTargetX - pouncer.x) / Math.max(0.1, flightTimeSec)
+          const maxPounceVx = CONFIG.physics.runSpeedPt
+          pouncer.vx = Math.max(-maxPounceVx, Math.min(maxPounceVx, rawVx))
+          pouncer.targetVx = pouncer.vx
+          pouncer.vy = launchVy
+          pouncer.scaleY = CONFIG.visual.takeoffSquashY
+          pouncer.scaleX = CONFIG.visual.takeoffStretchX
           pouncer.animName = 'jump'
           target.facing = pouncer.x >= target.x ? 'right' : 'left'
         }
       } else if (state.step === 'act') {
         const res = stepPhysics(pouncer, dt, bounds)
-        // Stop horizontal advance if pouncer is within contact distance of target.
-        if (Math.abs(pouncer.x - target.x) <= CONFIG.pair.contactDistancePt) {
-          pouncer.vx = 0
-        }
         if (res.landed && !state.pounceTriggered) {
           state.pounceTriggered = true
           pouncer.vx = 0
+          pouncer.targetVx = 0
           pouncer.animName = 'idle'
           target.animName = 'startled'
+          events.pounceLandedAt = { x: pouncer.x, y: pouncer.y }
           const recoilDir = target.x >= pouncer.x ? 1 : -1
           target.x += recoilDir * CONFIG.pair.flinchRecoilPt
           clampCatToBounds(target, bounds)
@@ -731,6 +757,7 @@ export function stepPairDirector(
     case 'follow': {
       const leader = cats[state.leaderIndex]
       const follower = cats[state.leaderIndex === 0 ? 1 : 0]
+      leader.targetVx = (leader.facing === 'right' ? 1 : -1) * CONFIG.physics.walkSpeedPt
       stepPhysics(leader, dt, bounds)
       const { minX, maxX } = getHorizontalLimits(bounds)
       const leaderDir = leader.facing === 'right' ? 1 : -1
@@ -743,12 +770,12 @@ export function stepPairDirector(
       if (dist <= 12) {
         // In formation behind leader: match facing and speed smoothly.
         follower.facing = leader.facing
-        follower.vx = leader.vx
+        follower.targetVx = leader.vx
         follower.animName = 'walk'
       } else if (dx * leaderDir < 0 && dist < spacing * 0.75) {
         // Slightly too close to leader: keep facing the same way and slow down.
         follower.facing = leader.facing
-        follower.vx = leaderDir * CONFIG.physics.walkSpeedPt * 0.55
+        follower.targetVx = leaderDir * CONFIG.physics.walkSpeedPt * 0.55
         follower.animName = 'walk'
       } else {
         walkToward(follower, targetX, CONFIG.physics.walkSpeedPt * 1.15)

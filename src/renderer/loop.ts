@@ -19,7 +19,7 @@ import {
   wakeCuddle
 } from './pairDirector'
 import { ParticleSystem } from './particles'
-import { clampCatToBounds, type StageBounds } from './physics'
+import { applySoloSpacing, clampCatToBounds, stepVisualSpring, type StageBounds } from './physics'
 import { endDrag, enterState, moveDrag, startDrag, stepSoloCat, triggerPet } from './stateMachine'
 
 const canvasEl = document.getElementById('stage') as HTMLCanvasElement | null
@@ -61,6 +61,7 @@ let pointerDown = false
 let dragging = false
 let downX = 0
 let downY = 0
+let lastDragTime = 0
 const sleepZTimers: [number, number] = [0, 0]
 const sparkleTimers: [number, number] = [0, 0]
 
@@ -238,12 +239,16 @@ canvas.addEventListener('pointermove', (e) => {
   const cat = cats[activeCatIndex]
   if (!dragging && Math.hypot(e.clientX - downX, e.clientY - downY) > 4) {
     dragging = true
+    lastDragTime = performance.now()
     abortPair(pair, cats, getBounds(), settings.liveliness, Math.random)
     startDrag(cat, downX, downY, Math.random)
     dirty = true
   }
   if (dragging) {
-    moveDrag(cat, e.clientX, e.clientY, getBounds())
+    const now = performance.now()
+    const dragDt = Math.max(0.004, (now - lastDragTime) / 1000)
+    lastDragTime = now
+    moveDrag(cat, e.clientX, e.clientY, getBounds(), dragDt)
     dirty = true
   }
 })
@@ -285,16 +290,49 @@ void Promise.all([loadCatAssets('stella'), loadCatAssets('stufu'), loadCatAssets
   }
 )
 
-function drawGroundShadow(x: number, y: number, sidePt: number, widthScale = 1): void {
+let shadowSpriteCanvas: HTMLCanvasElement | null = null
+
+function getShadowSprite(): HTMLCanvasElement {
+  if (shadowSpriteCanvas) return shadowSpriteCanvas
+  const size = 64
+  const c = document.createElement('canvas')
+  c.width = size
+  c.height = size
+  const sctx = c.getContext('2d')
+  if (sctx) {
+    const r = size / 2
+    const grad = sctx.createRadialGradient(r, r, 0, r, r, r)
+    grad.addColorStop(0, `rgba(0, 0, 0, ${CONFIG.shadow.umbraOpacity})`)
+    grad.addColorStop(0.38, `rgba(0, 0, 0, ${CONFIG.shadow.penumbraOpacity})`)
+    grad.addColorStop(0.75, `rgba(0, 0, 0, ${(CONFIG.shadow.penumbraOpacity * 0.28).toFixed(3)})`)
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0)')
+    sctx.fillStyle = grad
+    sctx.fillRect(0, 0, size, size)
+  }
+  shadowSpriteCanvas = c
+  return c
+}
+
+function drawGroundShadow(
+  x: number,
+  y: number,
+  sidePt: number,
+  poseName: string,
+  scaleX = 1,
+  widthScale = 1
+): void {
   const heightAboveFloor = Math.max(0, height - y)
-  const airFactor = Math.max(0.25, 1 - heightAboveFloor / 260)
-  const rx = sidePt * 0.32 * widthScale * airFactor
-  const ry = Math.max(3, sidePt * 0.045 * airFactor)
+  const airFactor = Math.max(
+    CONFIG.shadow.minAirFactor,
+    1 - heightAboveFloor / CONFIG.shadow.maxAirHeightPt
+  )
+  const poseMult = CONFIG.shadow.poseWidthScale[poseName] ?? 1
+  const rx = sidePt * 0.34 * poseMult * scaleX * widthScale * airFactor
+  const ry = Math.max(4, sidePt * 0.065 * airFactor)
+  const sprite = getShadowSprite()
   ctx.save()
-  ctx.fillStyle = `rgba(0, 0, 0, ${(0.16 * airFactor).toFixed(3)})`
-  ctx.beginPath()
-  ctx.ellipse(x, height - 4, rx, ry, 0, 0, Math.PI * 2)
-  ctx.fill()
+  ctx.globalAlpha = airFactor
+  ctx.drawImage(sprite, x - rx, height - CONFIG.shadow.offsetY - ry, rx * 2, ry * 2)
   ctx.restore()
 }
 
@@ -313,9 +351,18 @@ function drawCat(idx: 0 | 1): void {
     const t = Math.min(1, cat.animTime / CONFIG.pair.flinchDurationSec)
     flinchHopY = -Math.sin(t * Math.PI) * 5
   }
-  drawGroundShadow(cat.x + lungeX, cat.y, getCanvasSidePt())
+  drawGroundShadow(cat.x + lungeX, cat.y, getCanvasSidePt(), cat.animName, cat.scaleX)
   ctx.save()
+  const heightAboveFloor = Math.max(0, height - cat.y)
+  if (heightAboveFloor > 1 && cat.state !== 'held') {
+    const t = Math.min(1, heightAboveFloor / CONFIG.visual.airborneOpacityHeightPt)
+    ctx.globalAlpha = 1 - t * (1 - CONFIG.visual.airborneMinOpacity)
+  }
   ctx.translate(cat.x + lungeX, cat.y + flinchHopY)
+  if (Math.abs(cat.tiltRad) > 0.001) {
+    ctx.rotate(cat.tiltRad)
+  }
+  ctx.scale(cat.scaleX, cat.scaleY)
   if (choice.mirror) {
     ctx.scale(-1, 1)
   }
@@ -338,8 +385,18 @@ function drawCuddlePair(): void {
       const frame = pairAssets.frames.get(resolved.def.frames[idx])
       if (frame) {
         const rect = getCuddleDrawRect()
-        drawGroundShadow(pair.pairCenterX, height, getCanvasSidePt(), 1.35)
-        ctx.drawImage(frame.image, rect.x, rect.y, rect.w, rect.h)
+        const b = Math.sin(stella.breathPhase)
+        const amp = pair.pairAsleep
+          ? CONFIG.visual.sleepBreathAmpY
+          : CONFIG.visual.loafBreathAmpY
+        const sx = 1 - b * amp * 0.5
+        const sy = 1 + b * amp
+        drawGroundShadow(pair.pairCenterX, height, getCanvasSidePt(), 'cuddle', sx, 1.1)
+        ctx.save()
+        ctx.translate(pair.pairCenterX, height)
+        ctx.scale(sx, sy)
+        ctx.drawImage(frame.image, rect.x - pair.pairCenterX, rect.y - height, rect.w, rect.h)
+        ctx.restore()
         return
       }
     }
@@ -433,38 +490,14 @@ function computeRenderSignature(): string {
     Math.round(pair.pairCenterX * 10),
     pair.impactMark ? Math.round(pair.impactMark.timer * 100) : '',
     particles.particles.length,
-    c0 ? `${c0.frameFile}:${c0.mirror ? 1 : 0}:${Math.round(stella.x * 10)}:${Math.round(stella.y * 10)}:${stella.animName}` : '',
-    c1 ? `${c1.frameFile}:${c1.mirror ? 1 : 0}:${Math.round(stufu.x * 10)}:${Math.round(stufu.y * 10)}:${stufu.animName}` : ''
+    c0
+      ? `${c0.frameFile}:${c0.mirror ? 1 : 0}:${Math.round(stella.x * 10)}:${Math.round(stella.y * 10)}:${stella.animName}:${Math.round(stella.scaleX * 50)}:${Math.round(stella.scaleY * 50)}:${Math.round(stella.tiltRad * 40)}`
+      : '',
+    c1
+      ? `${c1.frameFile}:${c1.mirror ? 1 : 0}:${Math.round(stufu.x * 10)}:${Math.round(stufu.y * 10)}:${stufu.animName}:${Math.round(stufu.scaleX * 50)}:${Math.round(stufu.scaleY * 50)}:${Math.round(stufu.tiltRad * 40)}`
+      : '',
+    pair.mode === 'cuddle' ? Math.round(Math.sin(stella.breathPhase) * 30) : 0
   ].join('|')
-}
-
-function applySoloSpacing(dt: number, bounds: StageBounds): void {
-  if (pair.mode !== 'none' || !settings.showStella || !settings.showStufu) return
-  const onFloor0 = stella.state !== 'held' && stella.state !== 'jump' && stella.state !== 'fall'
-  const onFloor1 = stufu.state !== 'held' && stufu.state !== 'jump' && stufu.state !== 'fall'
-  if (!onFloor0 || !onFloor1) return
-  // Allow walking cats to cross for drive-by bap.
-  if (stella.state === 'walk' && stufu.state === 'walk') return
-
-  const minSpacing = getCanvasSidePt() * CONFIG.pair.spacingCanvasFraction * 0.75
-  const dx = stufu.x - stella.x
-  const dist = Math.abs(dx)
-  if (dist >= minSpacing) return
-
-  const dir = dx >= 0 ? 1 : -1
-  const push = Math.min((minSpacing - dist) * 0.5, 45 * dt)
-  const stellaFixed = stella.state === 'sleep' || stella.state === 'loaf'
-  const stufuFixed = stufu.state === 'sleep' || stufu.state === 'loaf'
-  if (!stellaFixed && stufuFixed) {
-    stella.x -= dir * push * 2
-  } else if (stellaFixed && !stufuFixed) {
-    stufu.x += dir * push * 2
-  } else {
-    stella.x -= dir * push
-    stufu.x += dir * push
-  }
-  clampCatToBounds(stella, bounds)
-  clampCatToBounds(stufu, bounds)
 }
 
 function draw(): void {
@@ -484,7 +517,12 @@ function draw(): void {
       order = [1, 0]
     } else if (pair.frontCatName === 'stufu') {
       order = [0, 1]
-    } else if (stella.state === 'jump' || stella.state === 'held' || stella.state === 'walk') {
+    } else if (
+      stella.state === 'jump' ||
+      stella.state === 'held' ||
+      stella.state === 'walk' ||
+      stella.state === 'run'
+    ) {
       order = [1, 0]
     }
     for (const idx of order) {
@@ -526,7 +564,18 @@ function tick(now: number): void {
       if (pair.mode === 'none') {
         for (const idx of [0, 1] as const) {
           if (!isCatVisible(idx)) continue
+          const prevState = cats[idx].state
           const ev = stepSoloCat(cats[idx], stepSec, bounds, lastCursor, cursorMoved, Math.random)
+          if (ev.landed) {
+            particles.spawnDust(cats[idx].x, cats[idx].y, 0, 4)
+          } else if (cats[idx].state === 'run' && prevState !== 'run') {
+            particles.spawnDust(
+              cats[idx].x,
+              cats[idx].y,
+              cats[idx].facing === 'right' ? 1 : -1,
+              3
+            )
+          }
           if (ev.sleeping) {
             sleepZTimers[idx] += stepSec
             if (sleepZTimers[idx] >= CONFIG.particles.sleepZIntervalSec) {
@@ -550,13 +599,22 @@ function tick(now: number): void {
           }
         }
       } else {
+        const cuddleAsleep = pair.mode === 'cuddle' && pair.pairAsleep
         for (const cat of cats) {
           cat.animTime += stepSec
+          stepVisualSpring(cat, stepSec, cuddleAsleep)
         }
       }
 
       cursorMoved = false
-      applySoloSpacing(stepSec, bounds)
+      if (pair.mode === 'none' && bothVisible) {
+        applySoloSpacing(
+          cats,
+          stepSec,
+          bounds,
+          getCanvasSidePt() * CONFIG.pair.spacingCanvasFraction * 0.75
+        )
+      }
 
       const pairEv = stepPairDirector(
         pair,
@@ -574,6 +632,12 @@ function tick(now: number): void {
       }
       if (pairEv.spawnHeartsAt) {
         particles.spawnHeartBurst(pairEv.spawnHeartsAt.x, pairEv.spawnHeartsAt.y)
+      }
+      if (pairEv.pounceLandedAt) {
+        particles.spawnDust(pairEv.pounceLandedAt.x, pairEv.pounceLandedAt.y, 0, 5)
+      }
+      if (pairEv.swipeAt) {
+        particles.spawnSwipeArc(pairEv.swipeAt.x, pairEv.swipeAt.y, pairEv.swipeAt.dir)
       }
 
       if (particles.step(stepSec)) {
