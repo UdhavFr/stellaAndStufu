@@ -272,10 +272,44 @@ function rebuildTrayMenu(): void {
   tray.setContextMenu(menu)
 }
 
+function createWindowsTrayIcon(): Electron.NativeImage {
+  // 16x16 simple cat face icon in BGRA format so the Windows tray icon is visible.
+  const size = 16
+  const buf = Buffer.alloc(size * size * 4, 0)
+  const setPx = (x: number, y: number, r: number, g: number, b: number, a = 255): void => {
+    if (x < 0 || y < 0 || x >= size || y >= size) return
+    const i = (y * size + x) * 4
+    buf[i] = b
+    buf[i + 1] = g
+    buf[i + 2] = r
+    buf[i + 3] = a
+  }
+  // Ears
+  for (let y = 2; y <= 5; y++) {
+    for (let x = 2; x <= 5 - (y - 2); x++) setPx(x, y, 235, 195, 145)
+    for (let x = 10 + (y - 2); x <= 13; x++) setPx(x, y, 235, 195, 145)
+  }
+  // Head
+  for (let y = 5; y <= 13; y++) {
+    for (let x = 2; x <= 13; x++) {
+      setPx(x, y, 235, 195, 145)
+    }
+  }
+  // Eyes & nose
+  setPx(5, 8, 40, 35, 35)
+  setPx(10, 8, 40, 35, 35)
+  setPx(7, 10, 220, 110, 130)
+  setPx(8, 10, 220, 110, 130)
+  return nativeImage.createFromBitmap(buf, { width: size, height: size })
+}
+
 function createTray(): void {
-  const icon = nativeImage.createEmpty()
+  const icon =
+    process.platform === 'darwin' ? nativeImage.createEmpty() : createWindowsTrayIcon()
   tray = new Tray(icon)
-  tray.setTitle('🐈')
+  if (process.platform === 'darwin') {
+    tray.setTitle('🐈')
+  }
   tray.setToolTip('Stella & Stufu')
   rebuildTrayMenu()
 }

@@ -22,6 +22,32 @@
       "fps": 8,
       "loop": true
     },
+    "run": {
+      "frames": [
+        "run_0.png",
+        "run_1.png"
+      ],
+      "fps": 12,
+      "loop": true
+    },
+    "jump": {
+      "frames": [
+        "jump_0.png",
+        "jump_1.png",
+        "jump_2.png",
+        "jump_3.png"
+      ],
+      "fps": 8,
+      "loop": false
+    },
+    "groom": {
+      "frames": [
+        "groom_0.png",
+        "groom_1.png"
+      ],
+      "fps": 5,
+      "loop": true
+    },
     "idle": {
       "frames": [
         "idle_0.png",
@@ -29,6 +55,24 @@
       ],
       "fps": 1,
       "loop": true
+    },
+    "look": {
+      "frames": [
+        "look_0.png",
+        "look_1.png",
+        "look_2.png",
+        "look_3.png",
+        "look_4.png"
+      ],
+      "fps": 1,
+      "loop": false
+    },
+    "stretch": {
+      "frames": [
+        "stretch_0.png"
+      ],
+      "fps": 2,
+      "loop": false
     },
     "sleep": {
       "frames": [
@@ -44,11 +88,29 @@
       "fps": 1,
       "loop": true
     },
+    "greet": {
+      "frames": [
+        "greet_0.png",
+        "greet_1.png"
+      ],
+      "fps": 3,
+      "loop": true
+    },
     "startled": {
       "frames": [
         "startled_0.png"
       ],
       "fps": 1,
+      "loop": false
+    },
+    "swat": {
+      "frames": [
+        "swat_0.png",
+        "swat_1.png",
+        "swat_2.png",
+        "swat_3.png"
+      ],
+      "fps": 8,
       "loop": false
     }
   }

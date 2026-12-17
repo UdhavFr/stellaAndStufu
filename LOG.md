@@ -1,6 +1,13 @@
 # Log
 Newest entry first. Keep entries short.
 
+## 2026-12-17: Master sheet extraction, copycat & Windows tray icon
+**Done**
+- Extracted `stretch`, `groom`, `swat`, `greet`, `run`, `jump`, and `look` from `art/raw/{stella,stufu}/master.png` and re-sliced via `scripts/slice.py` (31 frames each for `stella` and `stufu`; `stella` kept at 0.9× via `adjust.json`)
+- Improved `copycat` in [src/renderer/pairDirector.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/renderer/pairDirector.ts) so the follower matches the initiator's facing and menu-triggered copycat picks `stretch` or `groom`
+- Added a visible 16×16 Windows system tray icon in [src/main/index.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/main/index.ts)
+- `npm run check` (tsc + 21 Vitest tests) and `npm run build` pass
+
 ## 2026-12-16: Tasks 15–17 (M5: Ship)
 **Done**
 - Tuned idle CPU: render-signature skip when static, 10 Hz sleep throttling, and pausing cursor feed when paused or suspended ([src/main/index.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/main/index.ts), [src/renderer/loop.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/renderer/loop.ts))

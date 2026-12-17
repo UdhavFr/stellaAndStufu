@@ -212,7 +212,19 @@ export function startPairBehaviour(
       state.mode = 'copycat'
       state.step = 'act'
       state.stepDuration = CONFIG.pair.copycatDurationSec
-      state.mirrorAnim = cats[0].state === 'stretch' || cats[1].state === 'stretch' ? 'stretch' : 'groom'
+      let initiatorIdx: 0 | 1 = 0
+      if (cats[1].state === 'groom' || cats[1].state === 'stretch') {
+        initiatorIdx = 1
+      }
+      const initiator = cats[initiatorIdx]
+      const follower = cats[initiatorIdx === 0 ? 1 : 0]
+      if (initiator.state === 'stretch' || initiator.state === 'groom') {
+        state.mirrorAnim = initiator.state
+      } else {
+        state.mirrorAnim = rng() < 0.5 ? 'stretch' : 'groom'
+      }
+      // Follower turns to match the initiator's facing so both copy each other clearly.
+      follower.facing = initiator.facing
       state.sharedCycleSec = CONFIG.pair.mirrorCycleSec
       state.copycatCooldown = CONFIG.pair.copycatCooldownSec
       for (const cat of cats) {
