@@ -115,9 +115,10 @@ function getCuddleDrawRect(): { x: number; y: number; w: number; h: number } {
   const side = getCanvasSidePt()
   const w = side * 1.5
   const h = side
+  const anchorY = pairAssets ? (pairAssets.manifest.anchor[1] / pairAssets.manifest.canvas[1]) * h : h
   return {
     x: pair.pairCenterX - w / 2,
-    y: height - h,
+    y: height - anchorY,
     w,
     h
   }
@@ -524,7 +525,7 @@ function tick(now: number): void {
     }
   }
 
-  if (allSleeping() && particles.particles.length === 0 && !settings.debugOverlay) {
+  if ((settings.paused || allSleeping()) && particles.particles.length === 0 && !settings.debugOverlay) {
     sleepRenderAccum += elapsedSec
     if (sleepRenderAccum >= 1 / CONFIG.sleepRenderHz) {
       sleepRenderAccum = 0

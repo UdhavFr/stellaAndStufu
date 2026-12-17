@@ -1,7 +1,7 @@
 import { CONFIG } from '../shared/config'
 import type { Liveliness, PairBehaviourName } from '../shared/types'
 import type { Cat } from './cat'
-import { clampCatToBounds, stepPhysics, type StageBounds } from './physics'
+import { clampCatToBounds, getHorizontalLimits, stepPhysics, type StageBounds } from './physics'
 import { enterState, pickWeighted, type RandomSource } from './stateMachine'
 
 export type PairMode =
@@ -549,6 +549,14 @@ export function stepPairDirector(
         defender.facing = attacker.x >= defender.x ? 'right' : 'left'
         state.frontCatName = attacker.name
 
+        // Keep attacker within swat reach if defender recoiled on previous hits.
+        const dist = Math.abs(defender.x - attacker.x)
+        if (dist > CONFIG.pair.contactDistancePt + 8 && !state.hitContactTriggered) {
+          const stepDir = defender.x >= attacker.x ? 1 : -1
+          attacker.x += stepDir * Math.min(dist - CONFIG.pair.contactDistancePt, 140 * dt)
+          clampCatToBounds(attacker, bounds)
+        }
+
         state.hitElapsed += dt
         const dur = CONFIG.pair.slapHitDurationSec
         const phase = Math.min(0.999, state.hitElapsed / dur)
@@ -618,7 +626,9 @@ export function stepPairDirector(
       const runner = cats[state.leaderIndex]
       const chaser = cats[state.leaderIndex === 0 ? 1 : 0]
       stepPhysics(runner, dt, bounds)
-      const targetX = runner.x - (runner.facing === 'right' ? 1 : -1) * getSpacingPt(bounds)
+      const { minX, maxX } = getHorizontalLimits(bounds)
+      const rawTarget = runner.x - (runner.facing === 'right' ? 1 : -1) * getSpacingPt(bounds)
+      const targetX = Math.max(minX, Math.min(maxX, rawTarget))
       const dx = targetX - chaser.x
       chaser.facing = dx >= 0 ? 'right' : 'left'
       chaser.vx = Math.sign(dx || 1) * CONFIG.physics.runSpeedPt * 0.95
@@ -654,6 +664,9 @@ export function stepPairDirector(
           pouncer.vx = 0
           pouncer.animName = 'idle'
           target.animName = 'startled'
+          const recoilDir = target.x >= pouncer.x ? 1 : -1
+          target.x += recoilDir * CONFIG.pair.flinchRecoilPt
+          clampCatToBounds(target, bounds)
         }
         if (state.stepElapsed >= state.stepDuration) {
           abortPair(state, cats, bounds, liveliness, rng)
@@ -699,7 +712,9 @@ export function stepPairDirector(
       const leader = cats[state.leaderIndex]
       const follower = cats[state.leaderIndex === 0 ? 1 : 0]
       stepPhysics(leader, dt, bounds)
-      const targetX = leader.x - (leader.facing === 'right' ? 1 : -1) * getSpacingPt(bounds)
+      const { minX, maxX } = getHorizontalLimits(bounds)
+      const rawTarget = leader.x - (leader.facing === 'right' ? 1 : -1) * getSpacingPt(bounds)
+      const targetX = Math.max(minX, Math.min(maxX, rawTarget))
       walkToward(follower, targetX, CONFIG.physics.walkSpeedPt * 1.05)
       stepPhysics(follower, dt, bounds)
       if (state.stepElapsed >= state.stepDuration) {

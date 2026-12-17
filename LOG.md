@@ -1,6 +1,13 @@
 # Log
 Newest entry first. Keep entries short.
 
+## 2026-12-17: Cat-realism & rendering optimizations
+**Done**
+- Edge-aware facing in [src/renderer/stateMachine.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/renderer/stateMachine.ts) so cats near screen edges walk/run/jump inward instead of straight into walls
+- Improved [src/renderer/pairDirector.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/renderer/pairDirector.ts): attacker steps in during `slapFight` so every swat reaches after flinch recoil; clamped `chase`/`follow` targets to screen bounds; added startle recoil on `pounce` landing
+- Aligned `cuddle`/`snuggle` pair art to the floor anchor baseline and added 10 Hz throttle when paused in [src/renderer/loop.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/renderer/loop.ts)
+- `npm run check` (tsc + 21 Vitest tests) and `npm run build` pass
+
 ## 2026-12-17: Restore smooth run fallback
 **Done**
 - Removed the 2-frame `run.png` extracted from `master.png` (which strobed at 12 fps) and re-sliced `stella` and `stufu` (29 frames each) so `run` falls back to the smooth 6-frame `walk` cycle

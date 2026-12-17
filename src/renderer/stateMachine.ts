@@ -36,7 +36,12 @@ function randomRange(min: number, max: number, rng: RandomSource): number {
   return min + (max - min) * rng()
 }
 
-function pickFacing(rng: RandomSource): Facing {
+function pickFacing(rng: RandomSource, x?: number, bounds?: StageBounds): Facing {
+  if (x !== undefined && bounds !== undefined) {
+    const edgeZone = Math.min(180, bounds.width * 0.2)
+    if (x < edgeZone) return 'right'
+    if (x > bounds.width - edgeZone) return 'left'
+  }
   return rng() < 0.5 ? 'left' : 'right'
 }
 
@@ -66,7 +71,12 @@ export function pickJumpFrameIndex(vy: number, y: number, floorY: number): numbe
   return 0 // crouch / apex
 }
 
-export function enterState(cat: Cat, next: CatStateName, rng: RandomSource): void {
+export function enterState(
+  cat: Cat,
+  next: CatStateName,
+  rng: RandomSource,
+  bounds?: StageBounds
+): void {
   cat.state = next
   cat.stateElapsed = 0
   cat.animTime = 0
@@ -81,7 +91,7 @@ export function enterState(cat: Cat, next: CatStateName, rng: RandomSource): voi
       cat.stateDuration = randomRange(CONFIG.solo.idleMinSec, CONFIG.solo.idleMaxSec, rng)
       break
     case 'walk': {
-      cat.facing = pickFacing(rng)
+      cat.facing = pickFacing(rng, cat.x, bounds)
       cat.vx = (cat.facing === 'right' ? 1 : -1) * CONFIG.physics.walkSpeedPt
       cat.vy = 0
       cat.animName = 'walk'
@@ -89,7 +99,7 @@ export function enterState(cat: Cat, next: CatStateName, rng: RandomSource): voi
       break
     }
     case 'run': {
-      cat.facing = pickFacing(rng)
+      cat.facing = pickFacing(rng, cat.x, bounds)
       cat.vx = (cat.facing === 'right' ? 1 : -1) * CONFIG.physics.runSpeedPt
       cat.vy = 0
       cat.animName = 'run'
@@ -98,7 +108,7 @@ export function enterState(cat: Cat, next: CatStateName, rng: RandomSource): voi
     }
     case 'jump': {
       if (cat.vx === 0) {
-        cat.facing = pickFacing(rng)
+        cat.facing = pickFacing(rng, cat.x, bounds)
         cat.vx = (cat.facing === 'right' ? 1 : -1) * CONFIG.physics.jumpHorizontalSpeedPt
       }
       cat.vy = -CONFIG.physics.jumpVelocityPt
@@ -304,29 +314,29 @@ export function stepSoloCat(
 
     switch (cat.state) {
       case 'idle':
-        enterState(cat, pickWeighted(scaleEnergy(CONFIG.soloWeights.idle), rng), rng)
+        enterState(cat, pickWeighted(scaleEnergy(CONFIG.soloWeights.idle), rng), rng, bounds)
         break
       case 'walk':
-        enterState(cat, pickWeighted(scaleEnergy(CONFIG.soloWeights.walk), rng), rng)
+        enterState(cat, pickWeighted(scaleEnergy(CONFIG.soloWeights.walk), rng), rng, bounds)
         break
       case 'run':
-        enterState(cat, pickWeighted(scaleEnergy(CONFIG.soloWeights.run), rng), rng)
+        enterState(cat, pickWeighted(scaleEnergy(CONFIG.soloWeights.run), rng), rng, bounds)
         break
       case 'groom':
-        enterState(cat, pickWeighted(CONFIG.soloWeights.groom, rng), rng)
+        enterState(cat, pickWeighted(CONFIG.soloWeights.groom, rng), rng, bounds)
         break
       case 'loaf':
-        enterState(cat, pickWeighted(CONFIG.soloWeights.loaf, rng), rng)
+        enterState(cat, pickWeighted(CONFIG.soloWeights.loaf, rng), rng, bounds)
         break
       case 'sleep':
-        enterState(cat, 'stretch', rng)
+        enterState(cat, 'stretch', rng, bounds)
         break
       case 'stretch':
       case 'petted':
       case 'flinch':
       case 'swat':
       case 'greet':
-        enterState(cat, 'idle', rng)
+        enterState(cat, 'idle', rng, bounds)
         break
     }
   }
