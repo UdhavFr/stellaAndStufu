@@ -47,7 +47,9 @@ export function selectCatFrame(
     const jumpIdx = pickJumpFrameIndex(cat.vy, cat.y, floorY)
     frameIndex = Math.max(0, Math.min(frames.length - 1, jumpIdx))
   } else {
-    const fps = resolved.def.fps > 0 ? resolved.def.fps : 1
+    const baseFps = resolved.def.fps > 0 ? resolved.def.fps : 1
+    const fps =
+      resolved.sourceName === 'groom' && frames.length <= 2 ? Math.min(baseFps, 2) : baseFps
     const rawIdx = Math.floor(cat.animTime * fps)
     frameIndex = resolved.def.loop
       ? rawIdx % frames.length
