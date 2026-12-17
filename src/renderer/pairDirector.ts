@@ -678,11 +678,11 @@ export function stepPairDirector(
     case 'greet': {
       if (state.step === 'approach') {
         const mid = (cats[0].x + cats[1].x) / 2
-        const halfContact = CONFIG.pair.contactDistancePt * 0.5
+        const halfGreet = Math.max(CONFIG.pair.contactDistancePt, getSpacingPt(bounds) * 0.92) * 0.5
         const leftIdx = cats[0].x <= cats[1].x ? 0 : 1
         const rightIdx = leftIdx === 0 ? 1 : 0
-        const r0 = walkToward(cats[leftIdx], mid - halfContact, CONFIG.physics.walkSpeedPt)
-        const r1 = walkToward(cats[rightIdx], mid + halfContact, CONFIG.physics.walkSpeedPt)
+        const r0 = walkToward(cats[leftIdx], mid - halfGreet, CONFIG.physics.walkSpeedPt)
+        const r1 = walkToward(cats[rightIdx], mid + halfGreet, CONFIG.physics.walkSpeedPt)
         stepPhysics(cats[0], dt, bounds)
         stepPhysics(cats[1], dt, bounds)
         if ((r0 && r1) || state.stepElapsed >= state.stepDuration) {

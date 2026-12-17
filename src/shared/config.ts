@@ -140,7 +140,7 @@ export const CONFIG = {
     slapContactPhase: 0.5,
     flinchDurationSec: 0.35,
     flinchRecoilPt: 6,
-    contactDistancePt: 56,
+    contactDistancePt: 88,
     slapEndWeights: [
       { state: 'backOff', weight: 40 },
       { state: 'chase', weight: 20 },
