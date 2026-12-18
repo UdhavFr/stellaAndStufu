@@ -48,6 +48,8 @@ let previewWindow: BrowserWindow | null = null
 let controlsWindow: BrowserWindow | null = null
 let tray: Tray | null = null
 let cursorTimer: ReturnType<typeof setInterval> | null = null
+let applyingOverlayBounds = false
+let overlayBoundsTimer: ReturnType<typeof setTimeout> | null = null
 let settings: AppSettings = { ...DEFAULT_SETTINGS }
 let settingsPath = ''
 let lastNonFocusState: {
@@ -60,15 +62,72 @@ let lastNonFocusState: {
   ...CONFIG.presets.playful
 }
 
+function getTargetOverlayBounds(): Electron.Rectangle {
+  const wa = screen.getPrimaryDisplay().workArea
+  return {
+    x: Math.round(wa.x),
+    y: Math.round(wa.y),
+    width: Math.round(wa.width),
+    height: Math.round(wa.height)
+  }
+}
+
+function applyOverlayBounds(win: BrowserWindow | null = mainWindow): void {
+  if (!win || win.isDestroyed() || applyingOverlayBounds) return
+  const target = getTargetOverlayBounds()
+  const cur = win.getBounds()
+  if (
+    cur.x === target.x &&
+    cur.y === target.y &&
+    cur.width === target.width &&
+    cur.height === target.height
+  ) {
+    return
+  }
+  applyingOverlayBounds = true
+  try {
+    win.setResizable(true)
+    win.setMovable(true)
+    win.setBounds(target)
+    win.setResizable(false)
+    win.setMovable(false)
+  } finally {
+    applyingOverlayBounds = false
+  }
+}
+
+function scheduleOverlayBoundsSync(): void {
+  if (applyingOverlayBounds || overlayBoundsTimer) return
+  overlayBoundsTimer = setTimeout(() => {
+    overlayBoundsTimer = null
+    applyOverlayBounds(mainWindow)
+  }, 16)
+}
+
+function centerWindowOnOverlayDisplay(win: BrowserWindow, width: number, height: number): void {
+  const refBounds =
+    mainWindow && !mainWindow.isDestroyed()
+      ? mainWindow.getBounds()
+      : screen.getPrimaryDisplay().workArea
+  const wa = screen.getDisplayNearestPoint({ x: refBounds.x, y: refBounds.y }).workArea
+  const x = Math.round(wa.x + (wa.width - width) / 2)
+  const y = Math.round(wa.y + (wa.height - height) / 2)
+  win.setPosition(x, y)
+}
+
 function openPreviewWindow(): void {
   if (previewWindow && !previewWindow.isDestroyed()) {
     previewWindow.focus()
     return
   }
 
-  previewWindow = new BrowserWindow({
-    width: 920,
-    height: 700,
+  const width = 920
+  const height = 700
+  const win = new BrowserWindow({
+    width,
+    height,
+    show: false,
+    ...(process.platform === 'darwin' ? { type: 'panel' as const } : {}),
     title: 'Stella & Stufu — Animation Preview',
     webPreferences: {
       contextIsolation: true,
@@ -76,15 +135,23 @@ function openPreviewWindow(): void {
       sandbox: true
     }
   })
+  previewWindow = win
 
-  previewWindow.on('closed', () => {
+  win.once('ready-to-show', () => {
+    centerWindowOnOverlayDisplay(win, width, height)
+    win.show()
+    applyOverlayBounds(mainWindow)
+  })
+
+  win.on('closed', () => {
     previewWindow = null
+    applyOverlayBounds(mainWindow)
   })
 
   if (process.env.ELECTRON_RENDERER_URL) {
-    void previewWindow.loadURL(`${process.env.ELECTRON_RENDERER_URL}/preview.html`)
+    void win.loadURL(`${process.env.ELECTRON_RENDERER_URL}/preview.html`)
   } else {
-    void previewWindow.loadFile(join(__dirname, '../renderer/preview.html'))
+    void win.loadFile(join(__dirname, '../renderer/preview.html'))
   }
 }
 
@@ -94,12 +161,16 @@ function openControlsWindow(): void {
     return
   }
 
-  controlsWindow = new BrowserWindow({
-    width: 420,
-    height: 430,
+  const width = 420
+  const height = 430
+  const win = new BrowserWindow({
+    width,
+    height,
+    show: false,
     resizable: false,
     minimizable: false,
     maximizable: false,
+    ...(process.platform === 'darwin' ? { type: 'panel' as const } : {}),
     title: 'Stella & Stufu — Behaviour Controls',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -108,21 +179,29 @@ function openControlsWindow(): void {
       sandbox: true
     }
   })
+  controlsWindow = win
 
-  controlsWindow.on('closed', () => {
-    controlsWindow = null
+  win.once('ready-to-show', () => {
+    centerWindowOnOverlayDisplay(win, width, height)
+    win.show()
+    applyOverlayBounds(mainWindow)
   })
 
-  controlsWindow.webContents.on('did-finish-load', () => {
-    if (controlsWindow && !controlsWindow.isDestroyed()) {
-      controlsWindow.webContents.send(IPC_CHANNELS.settings, settings)
+  win.on('closed', () => {
+    controlsWindow = null
+    applyOverlayBounds(mainWindow)
+  })
+
+  win.webContents.on('did-finish-load', () => {
+    if (!win.isDestroyed()) {
+      win.webContents.send(IPC_CHANNELS.settings, settings)
     }
   })
 
   if (process.env.ELECTRON_RENDERER_URL) {
-    void controlsWindow.loadURL(`${process.env.ELECTRON_RENDERER_URL}/controls.html`)
+    void win.loadURL(`${process.env.ELECTRON_RENDERER_URL}/controls.html`)
   } else {
-    void controlsWindow.loadFile(join(__dirname, '../renderer/controls.html'))
+    void win.loadFile(join(__dirname, '../renderer/controls.html'))
   }
 }
 
@@ -223,7 +302,7 @@ function toggleFocusMode(): void {
 }
 
 function createOverlayWindow(): BrowserWindow {
-  const workArea = screen.getPrimaryDisplay().workArea
+  const workArea = getTargetOverlayBounds()
 
   const win = new BrowserWindow({
     x: workArea.x,
@@ -232,6 +311,7 @@ function createOverlayWindow(): BrowserWindow {
     height: workArea.height,
     ...(process.platform === 'darwin' ? { type: 'panel' as const } : {}),
     transparent: true,
+    backgroundColor: '#00000000',
     frame: false,
     hasShadow: false,
     resizable: false,
@@ -244,17 +324,26 @@ function createOverlayWindow(): BrowserWindow {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true
+      sandbox: true,
+      backgroundThrottling: false
     }
   })
 
   win.setAlwaysOnTop(true, 'screen-saver')
-  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+  win.setVisibleOnAllWorkspaces(true, {
+    visibleOnFullScreen: true,
+    skipTransformProcessType: true
+  })
   win.setIgnoreMouseEvents(true)
 
   win.once('ready-to-show', () => {
+    applyOverlayBounds(win)
     win.showInactive()
   })
+
+  // Guard against macOS WindowServer randomly shifting or collapsing NSPanel bounds.
+  win.on('move', scheduleOverlayBoundsSync)
+  win.on('resize', scheduleOverlayBoundsSync)
 
   win.webContents.on('did-finish-load', () => {
     sendSettings()
@@ -508,7 +597,10 @@ function registerAssetProtocol(): void {
 }
 
 app.whenReady().then(() => {
-  app.dock?.hide()
+  // Packaged macOS builds already set LSUIElement: true in Info.plist.
+  if (!app.isPackaged) {
+    app.dock?.hide()
+  }
   settingsPath = join(app.getPath('userData'), 'settings.json')
   settings = loadSettings(settingsPath)
   if (settings.startAtLogin) {
@@ -530,9 +622,7 @@ app.whenReady().then(() => {
   }
 
   const syncDisplayBounds = (): void => {
-    if (!mainWindow || mainWindow.isDestroyed()) return
-    const workArea = screen.getPrimaryDisplay().workArea
-    mainWindow.setBounds(workArea)
+    applyOverlayBounds(mainWindow)
   }
 
   screen.on('display-metrics-changed', syncDisplayBounds)

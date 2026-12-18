@@ -87,9 +87,14 @@ function isCatVisible(idx: 0 | 1): boolean {
 }
 
 function resizeCanvas(): void {
+  const nextWidth = window.innerWidth
+  const nextHeight = window.innerHeight
+  if (nextWidth < 100 || nextHeight < 100) {
+    return
+  }
   const prevHeight = height
-  width = window.innerWidth
-  height = window.innerHeight
+  width = nextWidth
+  height = nextHeight
   dpr = window.devicePixelRatio || 1
   canvas.width = Math.max(1, Math.floor(width * dpr))
   canvas.height = Math.max(1, Math.floor(height * dpr))
@@ -103,7 +108,7 @@ function resizeCanvas(): void {
     }
     clampCatToBounds(cat, getBounds())
   }
-  dirty = true
+  wakeLoopNow()
 }
 
 function getCatAssets(idx: 0 | 1): LoadedCatAssets | null {

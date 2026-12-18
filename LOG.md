@@ -1,6 +1,13 @@
 # Log
 Newest entry first. Keep entries short.
 
+## 2026-12-18: Fix macOS NSPanel top-of-screen jump
+**Done**
+- Added `skipTransformProcessType: true` to `setVisibleOnAllWorkspaces` on `mainWindow`, skipped duplicate `app.dock?.hide()` in packaged builds (`LSUIElement: true`), and added `applyOverlayBounds()` with `move`/`resize` self-healing in [src/main/index.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/main/index.ts)
+- Made `controlsWindow` and `previewWindow` macOS `type: 'panel'` windows centered on the overlay display via `ready-to-show`
+- Guarded `resizeCanvas()` against transient `< 100 px` collapse in [src/renderer/loop.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/renderer/loop.ts)
+- `npm run check` (tsc + 28 Vitest tests) and `npm run build` pass
+
 ## 2026-12-18: Subtlety & spontaneity controls + idle optimizations
 **Decided**
 - Split behaviour control into two continuous `0..1` axes (`spontaneity` and `subtlety`) with three presets (`focus`, `chill`, `playful`, plus `custom`) and a `focusClickThrough` toggle (`subtlety >= 0.6`), keeping legacy `liveliness` settings migrating cleanly
