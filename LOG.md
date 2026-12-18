@@ -1,6 +1,18 @@
 # Log
 Newest entry first. Keep entries short.
 
+## 2026-12-18: Subtlety & spontaneity controls + idle optimizations
+**Decided**
+- Split behaviour control into two continuous `0..1` axes (`spontaneity` and `subtlety`) with three presets (`focus`, `chill`, `playful`, plus `custom`) and a `focusClickThrough` toggle (`subtlety >= 0.6`), keeping legacy `liveliness` settings migrating cleanly
+- Added both tray `Mode` presets (with global `CommandOrControl+Shift+S` Focus toggle) and a lightweight `Behaviour controls…` window
+
+**Done**
+- Added pure [src/shared/behaviorProfile.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/shared/behaviorProfile.ts) and tunables in [src/shared/config.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/shared/config.ts) and [src/shared/types.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/shared/types.ts)
+- Parameterized [src/renderer/stateMachine.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/renderer/stateMachine.ts), [src/renderer/pairDirector.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/renderer/pairDirector.ts), [src/renderer/physics.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/renderer/physics.ts), and [src/renderer/particles.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/renderer/particles.ts) for continuous spontaneity, visual subtlety (opacity, hover-peek, particle gating, damped motion), and edge bias
+- Optimized [src/renderer/loop.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/renderer/loop.ts) and [src/main/index.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/main/index.ts): fixed the `10 Hz` sleep throttle when `z` particles are alive, added calm-frame `10 Hz` throttling, deduplicated `selectCatFrame` per draw, added alpha-mask hit-testing for `cuddle`, and skipped stationary cursor IPC
+- Added [src/renderer/controls.html](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/renderer/controls.html), [src/renderer/controls.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/renderer/controls.ts), settings migration/clamping in [src/main/settings.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/main/settings.ts), and unit tests in [tests/stateMachine.test.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/tests/stateMachine.test.ts), [tests/pairDirector.test.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/tests/pairDirector.test.ts), and [tests/settings.test.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/tests/settings.test.ts)
+- `npm run check` (tsc + 28 Vitest tests) and `npm run build` pass
+
 ## 2026-12-17: Airborne opacity, subtle breathing & situational spacing
 **Done**
 - Reduced `sleepBreathAmpY` (`0.012`) and `loafBreathAmpY` (`0.007`) in [src/shared/config.ts](file:///C:/Users/Nagato/Documents/StellaAndStufu/src/shared/config.ts) for gentler resting breathing

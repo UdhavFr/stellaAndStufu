@@ -1,3 +1,4 @@
+import { resolveBehaviorProfile, type BehaviorProfile } from '../shared/behaviorProfile'
 import { CONFIG } from '../shared/config'
 import {
   DEFAULT_SETTINGS,
@@ -38,6 +39,7 @@ let width = window.innerWidth
 let height = window.innerHeight
 let dpr = window.devicePixelRatio || 1
 let settings: AppSettings = { ...DEFAULT_SETTINGS }
+let profile: BehaviorProfile = resolveBehaviorProfile(settings.spontaneity, settings.subtlety)
 
 const particles = new ParticleSystem()
 let stellaAssets: LoadedCatAssets | null = null
@@ -54,7 +56,10 @@ const pair = createPairDirectorState(Math.random)
 let lastCursor: CursorPoint | null = null
 let cursorMoved = false
 let lastInteractive = false
+let hoveredHit: 0 | 1 | 'cuddle' | null = null
 let dirty = true
+let sleepTimerId: ReturnType<typeof setTimeout> | null = null
+let rafId: number | null = null
 
 let activeCatIndex: 0 | 1 | null = null
 let pointerDown = false
@@ -112,24 +117,57 @@ function getChoiceForCat(idx: 0 | 1): RenderFrameChoice | null {
   return selectCatFrame(cats[idx], assets, getCanvasSidePt(), height)
 }
 
-function getCuddleDrawRect(): { x: number; y: number; w: number; h: number } {
+function isClickThrough(): boolean {
+  return settings.focusClickThrough && settings.subtlety >= CONFIG.subtlety.clickThroughThreshold
+}
+
+function wakeLoopNow(): void {
+  dirty = true
+  if (sleepTimerId !== null) {
+    clearTimeout(sleepTimerId)
+    sleepTimerId = null
+    if (rafId === null) {
+      rafId = requestAnimationFrame(tick)
+    }
+  }
+}
+
+function getCuddleDrawInfo(): {
+  rect: { x: number; y: number; w: number; h: number }
+  frame: ReturnType<typeof getChoiceForCat> extends infer _ ? { width: number; height: number; alphaMask: Uint8Array; image: HTMLImageElement } | null : null
+} {
   const side = getCanvasSidePt()
   const w = side * 1.5
   const h = side
   const anchorY = pairAssets ? (pairAssets.manifest.anchor[1] / pairAssets.manifest.canvas[1]) * h : h
-  return {
+  const rect = {
     x: pair.pairCenterX - w / 2,
     y: height - anchorY,
     w,
     h
   }
+  if (pair.pairArt && pairAssets && !pairAssets.missing) {
+    const resolved = resolvePairAnimation(pairAssets.manifest, pair.pairArt)
+    if (resolved && resolved.def.frames.length > 0) {
+      const fps = resolved.def.fps > 0 ? resolved.def.fps : 2
+      const idx = Math.floor(pair.stepElapsed * fps) % resolved.def.frames.length
+      const frame = pairAssets.frames.get(resolved.def.frames[idx]) ?? null
+      return { rect, frame }
+    }
+  }
+  return { rect, frame: null }
 }
 
 function hitTestPoint(px: number, py: number): 0 | 1 | 'cuddle' | null {
   if (pair.mode === 'cuddle' && pair.pairArt !== null && settings.showStella && settings.showStufu) {
-    const rect = getCuddleDrawRect()
+    const { rect, frame } = getCuddleDrawInfo()
     if (isPointInRect(px, py, rect.x, rect.y, rect.w, rect.h)) {
-      return 'cuddle'
+      if (!frame) return 'cuddle'
+      const localX = ((px - rect.x) / rect.w) * frame.width
+      const localY = ((py - rect.y) / rect.h) * frame.height
+      if (isPointInAlphaMask(localX, localY, frame.width, frame.height, frame.alphaMask)) {
+        return 'cuddle'
+      }
     }
   }
 
@@ -157,7 +195,26 @@ function hitTestPoint(px: number, py: number): 0 | 1 | 'cuddle' | null {
 }
 
 function updateInteractivity(point: CursorPoint): void {
-  const interactive = dragging || pointerDown || hitTestPoint(point.x, point.y) !== null
+  if (isClickThrough() && !dragging && !pointerDown) {
+    if (hoveredHit !== null) {
+      hoveredHit = null
+      dirty = true
+    }
+    if (lastInteractive) {
+      lastInteractive = false
+      window.petBridge.setInteractive(false)
+    }
+    return
+  }
+
+  const hit = hitTestPoint(point.x, point.y)
+  if (hit !== hoveredHit) {
+    hoveredHit = hit
+    if (profile.hoverOpacityBoost > 0) {
+      dirty = true
+    }
+  }
+  const interactive = dragging || pointerDown || hit !== null
   if (interactive !== lastInteractive) {
     lastInteractive = interactive
     window.petBridge.setInteractive(interactive)
@@ -177,48 +234,63 @@ window.petBridge.onCursor((point) => {
 
 window.petBridge.onSettings((nextSettings) => {
   settings = nextSettings
+  profile = resolveBehaviorProfile(settings.spontaneity, settings.subtlety)
+  const bounds = getBounds()
   for (const cat of cats) {
-    clampCatToBounds(cat, getBounds())
+    clampCatToBounds(cat, bounds)
   }
-  dirty = true
+  if (
+    profile.spontaneity < CONFIG.spontaneity.abortActivePairThreshold &&
+    (pair.mode === 'slapFight' || pair.mode === 'chase' || pair.mode === 'pounce')
+  ) {
+    abortPair(pair, cats, bounds, profile, Math.random)
+  }
+  if (isClickThrough() && !dragging && !pointerDown && lastInteractive) {
+    lastInteractive = false
+    hoveredHit = null
+    window.petBridge.setInteractive(false)
+  } else if (lastCursor) {
+    updateInteractivity(lastCursor)
+  }
+  wakeLoopNow()
 })
 
 window.petBridge.onCommand((cmd) => {
   const bounds = getBounds()
   if (cmd.target === 'pair') {
     if (!settings.showStella || !settings.showStufu) return
-    abortPair(pair, cats, bounds, settings.liveliness, Math.random)
-    startPairBehaviour(pair, cmd.behaviour as PairBehaviourName, cats, bounds, Math.random)
-    dirty = true
+    abortPair(pair, cats, bounds, profile, Math.random)
+    startPairBehaviour(pair, cmd.behaviour as PairBehaviourName, cats, bounds, Math.random, profile)
+    wakeLoopNow()
     return
   }
 
   const idx = cmd.target === 'stella' ? 0 : 1
-  abortPair(pair, cats, bounds, settings.liveliness, Math.random)
-  enterState(cats[idx], cmd.behaviour as CatStateName, Math.random)
+  abortPair(pair, cats, bounds, profile, Math.random)
+  enterState(cats[idx], cmd.behaviour as CatStateName, Math.random, bounds, profile)
   if (cmd.behaviour === 'petted') {
     particles.spawnHeartBurst(cats[idx].x, cats[idx].y - getCanvasSidePt() * 0.65)
   }
-  dirty = true
+  wakeLoopNow()
 })
 
 canvas.addEventListener('pointerdown', (e) => {
-  if (e.button !== 0) return
+  if (e.button !== 0 || isClickThrough()) return
   const hit = hitTestPoint(e.clientX, e.clientY)
   if (hit === null) return
 
   if (hit === 'cuddle') {
-    const center = wakeCuddle(pair, cats, getBounds(), settings.liveliness, Math.random)
+    const center = wakeCuddle(pair, cats, getBounds(), profile, Math.random)
     if (center) {
       particles.spawnHeartBurst(center.x, center.y)
     }
-    dirty = true
+    wakeLoopNow()
     return
   }
 
   if (pair.mode === 'slapFight') {
-    breakUpFight(pair, cats, getBounds(), settings.liveliness, Math.random)
-    dirty = true
+    breakUpFight(pair, cats, getBounds(), profile, Math.random)
+    wakeLoopNow()
     return
   }
 
@@ -240,16 +312,16 @@ canvas.addEventListener('pointermove', (e) => {
   if (!dragging && Math.hypot(e.clientX - downX, e.clientY - downY) > 4) {
     dragging = true
     lastDragTime = performance.now()
-    abortPair(pair, cats, getBounds(), settings.liveliness, Math.random)
+    abortPair(pair, cats, getBounds(), profile, Math.random)
     startDrag(cat, downX, downY, Math.random)
-    dirty = true
+    wakeLoopNow()
   }
   if (dragging) {
     const now = performance.now()
     const dragDt = Math.max(0.004, (now - lastDragTime) / 1000)
     lastDragTime = now
     moveDrag(cat, e.clientX, e.clientY, getBounds(), dragDt)
-    dirty = true
+    wakeLoopNow()
   }
 })
 
@@ -265,11 +337,11 @@ function finishPointer(e: PointerEvent): void {
     dragging = false
     endDrag(cat, getBounds(), Math.random)
   } else {
-    abortPair(pair, cats, getBounds(), settings.liveliness, Math.random)
+    abortPair(pair, cats, getBounds(), profile, Math.random)
     triggerPet(cat, Math.random)
     particles.spawnHeartBurst(cat.x, cat.y - getCanvasSidePt() * 0.65)
   }
-  dirty = true
+  wakeLoopNow()
   if (lastCursor) {
     updateInteractivity(lastCursor)
   }
@@ -319,7 +391,8 @@ function drawGroundShadow(
   sidePt: number,
   poseName: string,
   scaleX = 1,
-  widthScale = 1
+  widthScale = 1,
+  opacityScale = 1
 ): void {
   const heightAboveFloor = Math.max(0, height - y)
   const airFactor = Math.max(
@@ -331,13 +404,17 @@ function drawGroundShadow(
   const ry = Math.max(4, sidePt * 0.065 * airFactor)
   const sprite = getShadowSprite()
   ctx.save()
-  ctx.globalAlpha = airFactor
+  ctx.globalAlpha = airFactor * opacityScale
   ctx.drawImage(sprite, x - rx, height - CONFIG.shadow.offsetY - ry, rx * 2, ry * 2)
   ctx.restore()
 }
 
-function drawCat(idx: 0 | 1): void {
-  const choice = getChoiceForCat(idx)
+function getEffectiveOpacity(target: 0 | 1 | 'cuddle'): number {
+  const hovered = !isClickThrough() && hoveredHit === target
+  return Math.min(1, profile.baseOpacity + (hovered ? profile.hoverOpacityBoost : 0))
+}
+
+function drawCat(idx: 0 | 1, choice: RenderFrameChoice | null): void {
   if (!choice) return
   const cat = cats[idx]
   let lungeX = 0
@@ -349,15 +426,18 @@ function drawCat(idx: 0 | 1): void {
   let flinchHopY = 0
   if (cat.animName === 'flinch') {
     const t = Math.min(1, cat.animTime / CONFIG.pair.flinchDurationSec)
-    flinchHopY = -Math.sin(t * Math.PI) * 5
+    flinchHopY = -Math.sin(t * Math.PI) * 5 * profile.motionDamp
   }
-  drawGroundShadow(cat.x + lungeX, cat.y, getCanvasSidePt(), cat.animName, cat.scaleX)
+  const baseAlpha = getEffectiveOpacity(idx)
+  drawGroundShadow(cat.x + lungeX, cat.y, getCanvasSidePt(), cat.animName, cat.scaleX, 1, baseAlpha)
   ctx.save()
   const heightAboveFloor = Math.max(0, height - cat.y)
+  let airborneAlpha = 1
   if (heightAboveFloor > 1 && cat.state !== 'held') {
     const t = Math.min(1, heightAboveFloor / CONFIG.visual.airborneOpacityHeightPt)
-    ctx.globalAlpha = 1 - t * (1 - CONFIG.visual.airborneMinOpacity)
+    airborneAlpha = 1 - t * (1 - CONFIG.visual.airborneMinOpacity)
   }
+  ctx.globalAlpha = baseAlpha * airborneAlpha
   ctx.translate(cat.x + lungeX, cat.y + flinchHopY)
   if (Math.abs(cat.tiltRad) > 0.001) {
     ctx.rotate(cat.tiltRad)
@@ -376,30 +456,24 @@ function drawCat(idx: 0 | 1): void {
   ctx.restore()
 }
 
-function drawCuddlePair(): void {
-  if (pair.pairArt && pairAssets && !pairAssets.missing) {
-    const resolved = resolvePairAnimation(pairAssets.manifest, pair.pairArt)
-    if (resolved && resolved.def.frames.length > 0) {
-      const fps = resolved.def.fps > 0 ? resolved.def.fps : 2
-      const idx = Math.floor(pair.stepElapsed * fps) % resolved.def.frames.length
-      const frame = pairAssets.frames.get(resolved.def.frames[idx])
-      if (frame) {
-        const rect = getCuddleDrawRect()
-        const b = Math.sin(stella.breathPhase)
-        const amp = pair.pairAsleep
-          ? CONFIG.visual.sleepBreathAmpY
-          : CONFIG.visual.loafBreathAmpY
-        const sx = 1 - b * amp * 0.5
-        const sy = 1 + b * amp
-        drawGroundShadow(pair.pairCenterX, height, getCanvasSidePt(), 'cuddle', sx, 1.1)
-        ctx.save()
-        ctx.translate(pair.pairCenterX, height)
-        ctx.scale(sx, sy)
-        ctx.drawImage(frame.image, rect.x - pair.pairCenterX, rect.y - height, rect.w, rect.h)
-        ctx.restore()
-        return
-      }
-    }
+function drawCuddlePair(c0: RenderFrameChoice | null, c1: RenderFrameChoice | null): void {
+  const { rect, frame } = getCuddleDrawInfo()
+  if (frame) {
+    const b = Math.sin(stella.breathPhase) * profile.motionDamp
+    const amp = pair.pairAsleep
+      ? CONFIG.visual.sleepBreathAmpY
+      : CONFIG.visual.loafBreathAmpY
+    const sx = 1 - b * amp * 0.5
+    const sy = 1 + b * amp
+    const baseAlpha = getEffectiveOpacity('cuddle')
+    drawGroundShadow(pair.pairCenterX, height, getCanvasSidePt(), 'cuddle', sx, 1.1, baseAlpha)
+    ctx.save()
+    ctx.globalAlpha = baseAlpha
+    ctx.translate(pair.pairCenterX, height)
+    ctx.scale(sx, sy)
+    ctx.drawImage(frame.image, rect.x - pair.pairCenterX, rect.y - height, rect.w, rect.h)
+    ctx.restore()
+    return
   }
 
   // Fallback without pair art: draw two sleep/loaf frames facing each other, slightly overlapping.
@@ -410,18 +484,18 @@ function drawCuddlePair(): void {
   stufu.x = pair.pairCenterX + gap
   stufu.facing = 'left'
   stufu.animName = pair.pairAsleep ? 'sleep' : 'loaf'
-  drawCat(0)
-  drawCat(1)
+  drawCat(0, c0)
+  drawCat(1, c1)
 }
 
 function drawImpactMark(): void {
-  if (!pair.impactMark) return
+  if (!pair.impactMark || !profile.allowFlashEffects) return
   const { x, y, timer } = pair.impactMark
   const t = 1 - timer / CONFIG.pair.impactMarkDurationSec
   const r = 10 + t * 14
   ctx.save()
   ctx.translate(x, y)
-  ctx.globalAlpha = Math.max(0, 1 - t)
+  ctx.globalAlpha = Math.max(0, 1 - t) * profile.particleAlphaScale
   ctx.strokeStyle = '#ff6b4a'
   ctx.fillStyle = '#ffe066'
   ctx.lineWidth = 2.5
@@ -478,12 +552,15 @@ function drawDebugOverlay(): void {
 
 let lastRenderSignature = ''
 
-function computeRenderSignature(): string {
-  const c0 = getChoiceForCat(0)
-  const c1 = getChoiceForCat(1)
+function computeRenderSignature(
+  c0: RenderFrameChoice | null,
+  c1: RenderFrameChoice | null
+): string {
   return [
     settings.size,
     settings.debugOverlay ? '1' : '0',
+    Math.round(settings.subtlety * 100),
+    hoveredHit ?? '',
     pair.mode,
     pair.step,
     pair.pairArt ?? '',
@@ -501,7 +578,9 @@ function computeRenderSignature(): string {
 }
 
 function draw(): void {
-  const sig = computeRenderSignature()
+  const c0 = getChoiceForCat(0)
+  const c1 = getChoiceForCat(1)
+  const sig = computeRenderSignature(c0, c1)
   if (!dirty && sig === lastRenderSignature && particles.particles.length === 0) {
     return
   }
@@ -510,7 +589,7 @@ function draw(): void {
   ctx.clearRect(0, 0, width, height)
 
   if (pair.mode === 'cuddle' && pair.pairArt !== null && settings.showStella && settings.showStufu) {
-    drawCuddlePair()
+    drawCuddlePair(c0, c1)
   } else {
     let order: (0 | 1)[] = [0, 1]
     if (pair.frontCatName === 'stella') {
@@ -526,12 +605,12 @@ function draw(): void {
       order = [1, 0]
     }
     for (const idx of order) {
-      drawCat(idx)
+      drawCat(idx, idx === 0 ? c0 : c1)
     }
   }
 
   drawImpactMark()
-  particles.draw(ctx)
+  particles.draw(ctx, profile.particleAlphaScale)
   drawDebugOverlay()
 }
 
@@ -539,7 +618,6 @@ const stepSec = 1 / CONFIG.stepHz
 const stepMs = stepSec * 1000
 let lastTime = performance.now()
 let accumulator = 0
-let sleepRenderAccum = 0
 
 function allSleeping(): boolean {
   if (pair.mode === 'cuddle' && pair.pairAsleep) return true
@@ -548,7 +626,42 @@ function allSleeping(): boolean {
   return v0 && v1
 }
 
+function isCatStationary(cat: Cat): boolean {
+  return (
+    Math.abs(cat.vx) < 0.5 &&
+    Math.abs(cat.vy) < 0.5 &&
+    Math.abs(cat.targetVx) < 0.5 &&
+    cat.y >= height - 0.5 &&
+    Math.abs(cat.scaleX - 1) < 0.004 &&
+    Math.abs(cat.scaleY - 1) < 0.004 &&
+    Math.abs(cat.tiltRad) < 0.004 &&
+    (cat.state === 'idle' ||
+      cat.state === 'loaf' ||
+      cat.state === 'sleep' ||
+      cat.state === 'groom' ||
+      cat.state === 'watch')
+  )
+}
+
+function isLowPowerFrame(): boolean {
+  if (settings.debugOverlay) return false
+  if (settings.paused) return particles.particles.length === 0
+  if (pair.impactMark !== null) return false
+  for (let i = 0; i < particles.particles.length; i++) {
+    if (particles.particles[i].kind !== 'z') return false
+  }
+  if (allSleeping()) return true
+  if (pair.mode === 'cuddle' && pair.step === 'act') return true
+  if (pair.mode === 'none') {
+    const c0Calm = !settings.showStella || isCatStationary(stella)
+    const c1Calm = !settings.showStufu || isCatStationary(stufu)
+    return c0Calm && c1Calm
+  }
+  return false
+}
+
 function tick(now: number): void {
+  rafId = null
   const elapsedSec = Math.min((now - lastTime) / 1000, CONFIG.maxFrameDtSec)
   lastTime = now
   accumulator += elapsedSec * 1000
@@ -565,36 +678,49 @@ function tick(now: number): void {
         for (const idx of [0, 1] as const) {
           if (!isCatVisible(idx)) continue
           const prevState = cats[idx].state
-          const ev = stepSoloCat(cats[idx], stepSec, bounds, lastCursor, cursorMoved, Math.random)
-          if (ev.landed) {
-            particles.spawnDust(cats[idx].x, cats[idx].y, 0, 4)
-          } else if (cats[idx].state === 'run' && prevState !== 'run') {
-            particles.spawnDust(
-              cats[idx].x,
-              cats[idx].y,
-              cats[idx].facing === 'right' ? 1 : -1,
-              3
-            )
-          }
-          if (ev.sleeping) {
-            sleepZTimers[idx] += stepSec
-            if (sleepZTimers[idx] >= CONFIG.particles.sleepZIntervalSec) {
+          const ev = stepSoloCat(
+            cats[idx],
+            stepSec,
+            bounds,
+            lastCursor,
+            cursorMoved,
+            Math.random,
+            profile
+          )
+          if (profile.allowAmbientParticles) {
+            if (ev.landed) {
+              particles.spawnDust(cats[idx].x, cats[idx].y, 0, 4)
+            } else if (cats[idx].state === 'run' && prevState !== 'run') {
+              particles.spawnDust(
+                cats[idx].x,
+                cats[idx].y,
+                cats[idx].facing === 'right' ? 1 : -1,
+                3
+              )
+            }
+            if (ev.sleeping) {
+              sleepZTimers[idx] += stepSec
+              if (sleepZTimers[idx] >= CONFIG.particles.sleepZIntervalSec) {
+                sleepZTimers[idx] = 0
+                particles.spawnZ(cats[idx].x + 12, cats[idx].y - getCanvasSidePt() * 0.5)
+              }
+            } else {
               sleepZTimers[idx] = 0
-              particles.spawnZ(cats[idx].x + 12, cats[idx].y - getCanvasSidePt() * 0.5)
+            }
+            if (ev.watching) {
+              sparkleTimers[idx] += stepSec
+              if (sparkleTimers[idx] >= CONFIG.particles.sparkleIntervalSec) {
+                sparkleTimers[idx] = 0
+                particles.spawnSparkle(
+                  cats[idx].x + (cats[idx].lookFrameIndex - 2) * 10,
+                  cats[idx].y - getCanvasSidePt() * 0.78
+                )
+              }
+            } else {
+              sparkleTimers[idx] = 0
             }
           } else {
             sleepZTimers[idx] = 0
-          }
-          if (ev.watching) {
-            sparkleTimers[idx] += stepSec
-            if (sparkleTimers[idx] >= CONFIG.particles.sparkleIntervalSec) {
-              sparkleTimers[idx] = 0
-              particles.spawnSparkle(
-                cats[idx].x + (cats[idx].lookFrameIndex - 2) * 10,
-                cats[idx].y - getCanvasSidePt() * 0.78
-              )
-            }
-          } else {
             sparkleTimers[idx] = 0
           }
         }
@@ -602,7 +728,7 @@ function tick(now: number): void {
         const cuddleAsleep = pair.mode === 'cuddle' && pair.pairAsleep
         for (const cat of cats) {
           cat.animTime += stepSec
-          stepVisualSpring(cat, stepSec, cuddleAsleep)
+          stepVisualSpring(cat, stepSec, cuddleAsleep, profile.motionDamp)
         }
       }
 
@@ -621,22 +747,22 @@ function tick(now: number): void {
         cats,
         bothVisible,
         settings.paused,
-        settings.liveliness,
+        profile,
         bounds,
         stepSec,
         prevStates,
         Math.random
       )
-      if (pairEv.spawnSharedZ) {
+      if (pairEv.spawnSharedZ && profile.allowAmbientParticles) {
         particles.spawnZ(pair.pairCenterX + 10, height - getCanvasSidePt() * 0.55)
       }
       if (pairEv.spawnHeartsAt) {
         particles.spawnHeartBurst(pairEv.spawnHeartsAt.x, pairEv.spawnHeartsAt.y)
       }
-      if (pairEv.pounceLandedAt) {
+      if (pairEv.pounceLandedAt && profile.allowAmbientParticles) {
         particles.spawnDust(pairEv.pounceLandedAt.x, pairEv.pounceLandedAt.y, 0, 5)
       }
-      if (pairEv.swipeAt) {
+      if (pairEv.swipeAt && profile.allowFlashEffects) {
         particles.spawnSwipeArc(pairEv.swipeAt.x, pairEv.swipeAt.y, pairEv.swipeAt.dir)
       }
 
@@ -646,19 +772,17 @@ function tick(now: number): void {
     }
   }
 
-  if ((settings.paused || allSleeping()) && particles.particles.length === 0 && !settings.debugOverlay) {
-    sleepRenderAccum += elapsedSec
-    if (sleepRenderAccum >= 1 / CONFIG.sleepRenderHz) {
-      sleepRenderAccum = 0
-      draw()
-    }
-    setTimeout(() => requestAnimationFrame(tick), Math.round(1000 / CONFIG.sleepRenderHz))
+  draw()
+
+  if (isLowPowerFrame()) {
+    sleepTimerId = setTimeout(() => {
+      sleepTimerId = null
+      rafId = requestAnimationFrame(tick)
+    }, Math.round(1000 / CONFIG.sleepRenderHz))
     return
   }
 
-  sleepRenderAccum = 0
-  draw()
-  requestAnimationFrame(tick)
+  rafId = requestAnimationFrame(tick)
 }
 
-requestAnimationFrame(tick)
+rafId = requestAnimationFrame(tick)

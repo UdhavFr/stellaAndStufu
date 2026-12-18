@@ -38,7 +38,12 @@ function moveToward(current: number, target: number, maxDelta: number): number {
   return current + Math.sign(diff) * maxDelta
 }
 
-export function stepPhysics(cat: Cat, dt: number, bounds: StageBounds): PhysicsStepResult {
+export function stepPhysics(
+  cat: Cat,
+  dt: number,
+  bounds: StageBounds,
+  motionDamp = 1
+): PhysicsStepResult {
   if (cat.state === 'held') {
     return { landed: false }
   }
@@ -68,8 +73,8 @@ export function stepPhysics(cat: Cat, dt: number, bounds: StageBounds): PhysicsS
     cat.vy = 0
     if (wasAirborne) {
       landed = true
-      cat.scaleY = CONFIG.visual.landSquashY
-      cat.scaleX = CONFIG.visual.landStretchX
+      cat.scaleY = 1 - (1 - CONFIG.visual.landSquashY) * motionDamp
+      cat.scaleX = 1 + (CONFIG.visual.landStretchX - 1) * motionDamp
     }
   }
 
@@ -93,7 +98,12 @@ export function stepPhysics(cat: Cat, dt: number, bounds: StageBounds): PhysicsS
   return { landed }
 }
 
-export function stepVisualSpring(cat: Cat, dt: number, isCuddlingAsleep = false): void {
+export function stepVisualSpring(
+  cat: Cat,
+  dt: number,
+  isCuddlingAsleep = false,
+  motionDamp = 1
+): void {
   cat.breathPhase = (cat.breathPhase + dt * Math.PI * 2 * CONFIG.visual.breathHz) % (Math.PI * 2)
 
   let targetScaleX = 1
@@ -101,18 +111,17 @@ export function stepVisualSpring(cat: Cat, dt: number, isCuddlingAsleep = false)
   let targetTilt = 0
 
   if (cat.state === 'sleep' || isCuddlingAsleep) {
-    const b = Math.sin(cat.breathPhase)
+    const b = Math.sin(cat.breathPhase) * motionDamp
     targetScaleY = 1 + b * CONFIG.visual.sleepBreathAmpY
     targetScaleX = 1 - b * CONFIG.visual.sleepBreathAmpY * 0.5
   } else if (cat.state === 'loaf') {
-    const b = Math.sin(cat.breathPhase)
+    const b = Math.sin(cat.breathPhase) * motionDamp
     targetScaleY = 1 + b * CONFIG.visual.loafBreathAmpY
     targetScaleX = 1 - b * CONFIG.visual.loafBreathAmpY * 0.5
   } else if (cat.state === 'jump' || cat.state === 'fall') {
-    const stretch = Math.min(
-      CONFIG.visual.maxAirStretch,
-      Math.abs(cat.vy) * CONFIG.visual.airStretchFactor
-    )
+    const stretch =
+      Math.min(CONFIG.visual.maxAirStretch, Math.abs(cat.vy) * CONFIG.visual.airStretchFactor) *
+      motionDamp
     targetScaleY = 1 + stretch
     targetScaleX = 1 - stretch * 0.5
   }

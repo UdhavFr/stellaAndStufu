@@ -221,4 +221,21 @@ describe('solo stateMachine', () => {
     expect(stella.x).toBeLessThan(500)
     expect(stufu.x).toBeGreaterThan(510)
   })
+
+  it('suppresses run, jump, and cursor watch in low-spontaneity focus mode', () => {
+    const rng = mulberry32(77)
+    const cat = createCat('stella', 600, BOUNDS.floorY)
+    const visited = new Set<CatStateName>([cat.state])
+
+    for (let i = 0; i < 3600 * 60; i++) {
+      stepSoloCat(cat, 1 / 60, BOUNDS, { x: 600, y: 720 }, true, rng, 0.1)
+      visited.add(cat.state)
+    }
+
+    expect(visited.has('run')).toBe(false)
+    expect(visited.has('jump')).toBe(false)
+    expect(visited.has('watch')).toBe(false)
+    expect(visited.has('sleep')).toBe(true)
+    expect(visited.has('loaf')).toBe(true)
+  })
 })

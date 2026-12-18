@@ -1,5 +1,6 @@
 export type CatSize = 'small' | 'medium' | 'large'
 export type Liveliness = 'calm' | 'normal' | 'lively'
+export type BehaviorPreset = 'focus' | 'chill' | 'playful' | 'custom'
 
 export type CatStateName =
   | 'idle'
@@ -40,6 +41,13 @@ export interface AppSettings {
   showStufu: boolean
   size: CatSize
   liveliness: Liveliness
+  preset: BehaviorPreset
+  /** 0 = deep focus / calm, 1 = full spontaneous activity */
+  spontaneity: number
+  /** 0 = vivid full presence, 1 = translucent, quiet particles & damped motion */
+  subtlety: number
+  /** When true and subtlety >= threshold, cats become click-through so work clicks never snag them. */
+  focusClickThrough: boolean
   paused: boolean
   debugOverlay: boolean
   startAtLogin: boolean
@@ -50,6 +58,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   showStufu: true,
   size: 'medium',
   liveliness: 'lively',
+  preset: 'playful',
+  spontaneity: 0.95,
+  subtlety: 0.0,
+  focusClickThrough: true,
   paused: false,
   debugOverlay: false,
   startAtLogin: false
@@ -83,7 +95,9 @@ export const IPC_CHANNELS = {
   cursor: 'cursor',
   settings: 'settings',
   command: 'command',
-  setInteractive: 'set-interactive'
+  setInteractive: 'set-interactive',
+  getSettings: 'get-settings',
+  updateSettings: 'update-settings'
 } as const
 
 export interface PetBridge {
@@ -91,4 +105,6 @@ export interface PetBridge {
   onSettings: (cb: (settings: AppSettings) => void) => () => void
   onCommand: (cb: (command: BehaviourCommand) => void) => () => void
   setInteractive: (interactive: boolean) => void
+  getSettings: () => Promise<AppSettings>
+  updateSettings: (patch: Partial<AppSettings>) => void
 }

@@ -40,6 +40,14 @@ const bridge: PetBridge = {
 
   setInteractive(interactive: boolean) {
     ipcRenderer.send(IPC_CHANNELS.setInteractive, interactive)
+  },
+
+  getSettings(): Promise<AppSettings> {
+    return ipcRenderer.invoke(IPC_CHANNELS.getSettings) as Promise<AppSettings>
+  },
+
+  updateSettings(patch: Partial<AppSettings>) {
+    ipcRenderer.send(IPC_CHANNELS.updateSettings, patch)
   }
 }
 

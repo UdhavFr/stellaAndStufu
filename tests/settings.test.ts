@@ -23,4 +23,24 @@ describe('settings persistence', () => {
     expect(res.debugOverlay).toBe(true)
     expect(res.showStufu).toBe(DEFAULT_SETTINGS.showStufu)
   })
+
+  it('migrates legacy liveliness-only settings and clamps spontaneity/subtlety', () => {
+    const legacy = parseSettingsJson(JSON.stringify({ liveliness: 'calm' }))
+    expect(legacy.preset).toBe('focus')
+    expect(legacy.spontaneity).toBeCloseTo(0.15)
+    expect(legacy.subtlety).toBeCloseTo(0.8)
+
+    const clamped = parseSettingsJson(
+      JSON.stringify({
+        preset: 'custom',
+        spontaneity: 5,
+        subtlety: -2,
+        focusClickThrough: false
+      })
+    )
+    expect(clamped.preset).toBe('custom')
+    expect(clamped.spontaneity).toBe(1)
+    expect(clamped.subtlety).toBe(0)
+    expect(clamped.focusClickThrough).toBe(false)
+  })
 })

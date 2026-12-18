@@ -1,3 +1,4 @@
+import { resolveBehaviorProfile, type BehaviorProfile } from '../shared/behaviorProfile'
 import { CONFIG } from '../shared/config'
 import type { CatStateName, CursorPoint } from '../shared/types'
 import type { Cat, Facing } from './cat'
@@ -36,11 +37,83 @@ function randomRange(min: number, max: number, rng: RandomSource): number {
   return min + (max - min) * rng()
 }
 
-function pickFacing(rng: RandomSource, x?: number, bounds?: StageBounds): Facing {
+function toProfile(input: BehaviorProfile | number): BehaviorProfile {
+  return typeof input === 'number' ? resolveBehaviorProfile(input, 0) : input
+}
+
+function soloWeightFor(
+  fromState: CatStateName,
+  opt: WeightedOption<CatStateName>,
+  energyScale: number,
+  profile: BehaviorProfile
+): number {
+  let w = opt.weight
+  switch (opt.state) {
+    case 'run':
+      w *= energyScale * profile.runWeightMult
+      break
+    case 'jump':
+      w *= energyScale * profile.jumpWeightMult
+      break
+    case 'walk':
+      w *= profile.walkWeightMult
+      break
+    case 'stretch':
+      w *= profile.stretchWeightMult
+      break
+    case 'groom':
+      w *= profile.groomWeightMult
+      break
+    case 'loaf':
+    case 'sleep':
+      w *= profile.restWeightMult
+      break
+  }
+  if (fromState === 'idle' && opt.state === 'sleep') {
+    w += profile.directSleepWeightFromIdle
+  }
+  return Math.max(0, w)
+}
+
+function pickSoloNext(
+  fromState: CatStateName,
+  options: readonly WeightedOption<CatStateName>[],
+  energyScale: number,
+  profile: BehaviorProfile,
+  rng: RandomSource
+): CatStateName {
+  const extraSleep = fromState === 'idle' ? profile.directSleepWeightFromIdle : 0
+  let total = extraSleep
+  for (let i = 0; i < options.length; i++) {
+    total += soloWeightFor(fromState, options[i], energyScale, profile)
+  }
+  if (total <= 0) return 'idle'
+  let roll = rng() * total
+  for (let i = 0; i < options.length; i++) {
+    roll -= soloWeightFor(fromState, options[i], energyScale, profile)
+    if (roll <= 0) {
+      return options[i].state
+    }
+  }
+  if (extraSleep > 0) return 'sleep'
+  return options[options.length - 1].state
+}
+
+function pickFacing(
+  rng: RandomSource,
+  x?: number,
+  bounds?: StageBounds,
+  edgeBias = 0
+): Facing {
   if (x !== undefined && bounds !== undefined) {
     const edgeZone = Math.min(180, bounds.width * 0.2)
     if (x < edgeZone) return 'right'
     if (x > bounds.width - edgeZone) return 'left'
+    if (edgeBias > 0) {
+      const closerEdge: Facing = x < bounds.width * 0.5 ? 'left' : 'right'
+      const oppositeEdge: Facing = closerEdge === 'left' ? 'right' : 'left'
+      return rng() < 0.5 + edgeBias * 0.5 ? closerEdge : oppositeEdge
+    }
   }
   return rng() < 0.5 ? 'left' : 'right'
 }
@@ -75,8 +148,10 @@ export function enterState(
   cat: Cat,
   next: CatStateName,
   rng: RandomSource,
-  bounds?: StageBounds
+  bounds?: StageBounds,
+  profileOrSpontaneity: BehaviorProfile | number = 1
 ): void {
+  const profile = toProfile(profileOrSpontaneity)
   cat.state = next
   cat.stateElapsed = 0
   cat.animTime = 0
@@ -88,22 +163,29 @@ export function enterState(
       cat.targetVx = 0
       cat.vy = 0
       cat.animName = 'idle'
-      cat.stateDuration = randomRange(CONFIG.solo.idleMinSec, CONFIG.solo.idleMaxSec, rng)
+      cat.stateDuration =
+        randomRange(CONFIG.solo.idleMinSec, CONFIG.solo.idleMaxSec, rng) * profile.idleDurationScale
       break
     case 'walk': {
-      cat.facing = pickFacing(rng, cat.x, bounds)
-      cat.targetVx = (cat.facing === 'right' ? 1 : -1) * CONFIG.physics.walkSpeedPt
+      cat.facing = pickFacing(rng, cat.x, bounds, profile.edgeBias)
+      cat.targetVx =
+        (cat.facing === 'right' ? 1 : -1) * CONFIG.physics.walkSpeedPt * profile.walkSpeedScale
       cat.vy = 0
       cat.animName = 'walk'
-      cat.stateDuration = randomRange(CONFIG.solo.walkMinSec, CONFIG.solo.walkMaxSec, rng)
+      cat.stateDuration =
+        randomRange(CONFIG.solo.walkMinSec, CONFIG.solo.walkMaxSec, rng) *
+        profile.activeDurationScale
       break
     }
     case 'run': {
-      cat.facing = pickFacing(rng, cat.x, bounds)
-      cat.targetVx = (cat.facing === 'right' ? 1 : -1) * CONFIG.physics.runSpeedPt
+      cat.facing = pickFacing(rng, cat.x, bounds, profile.edgeBias)
+      cat.targetVx =
+        (cat.facing === 'right' ? 1 : -1) * CONFIG.physics.runSpeedPt * profile.runSpeedScale
       cat.vy = 0
       cat.animName = 'run'
-      cat.stateDuration = randomRange(CONFIG.solo.runMinSec, CONFIG.solo.runMaxSec, rng)
+      cat.stateDuration =
+        randomRange(CONFIG.solo.runMinSec, CONFIG.solo.runMaxSec, rng) *
+        profile.activeDurationScale
       break
     }
     case 'jump': {
@@ -113,8 +195,8 @@ export function enterState(
       }
       cat.targetVx = cat.vx
       cat.vy = -CONFIG.physics.jumpVelocityPt
-      cat.scaleY = CONFIG.visual.takeoffSquashY
-      cat.scaleX = CONFIG.visual.takeoffStretchX
+      cat.scaleY = 1 - (1 - CONFIG.visual.takeoffSquashY) * profile.motionDamp
+      cat.scaleX = 1 + (CONFIG.visual.takeoffStretchX - 1) * profile.motionDamp
       cat.animName = 'jump'
       cat.stateDuration = 10 // ends on landing
       break
@@ -129,13 +211,16 @@ export function enterState(
       cat.targetVx = 0
       cat.vy = 0
       cat.animName = 'loaf'
-      cat.stateDuration = randomRange(CONFIG.solo.loafMinSec, CONFIG.solo.loafMaxSec, rng)
+      cat.stateDuration =
+        randomRange(CONFIG.solo.loafMinSec, CONFIG.solo.loafMaxSec, rng) * profile.restDurationScale
       break
     case 'sleep':
       cat.targetVx = 0
       cat.vy = 0
       cat.animName = 'sleep'
-      cat.stateDuration = randomRange(CONFIG.solo.sleepMinSec, CONFIG.solo.sleepMaxSec, rng)
+      cat.stateDuration =
+        randomRange(CONFIG.solo.sleepMinSec, CONFIG.solo.sleepMaxSec, rng) *
+        profile.restDurationScale
       break
     case 'stretch':
       cat.targetVx = 0
@@ -252,8 +337,10 @@ export function stepSoloCat(
   bounds: StageBounds,
   cursor: CursorPoint | null,
   cursorMoved: boolean,
-  rng: RandomSource
+  rng: RandomSource,
+  profileOrSpontaneity: BehaviorProfile | number = 1
 ): StateStepEvents {
+  const profile = toProfile(profileOrSpontaneity)
   const events: StateStepEvents = {
     petted: false,
     landed: false,
@@ -268,29 +355,41 @@ export function stepSoloCat(
   cat.stateElapsed += dt
   cat.animTime += dt
 
-  const phys = stepPhysics(cat, dt, bounds)
-  stepVisualSpring(cat, dt)
+  const phys = stepPhysics(cat, dt, bounds, profile.motionDamp)
+  stepVisualSpring(cat, dt, false, profile.motionDamp)
   if (phys.landed) {
     events.landed = true
     if (cat.state === 'jump') {
-      const next = pickWeighted(CONFIG.soloWeights.jump, rng)
-      enterState(cat, next, rng)
+      const next = pickSoloNext(
+        'jump',
+        CONFIG.soloWeights.jump,
+        0.5 + cat.personality.energy,
+        profile,
+        rng
+      )
+      enterState(cat, next, rng, bounds, profile)
       return events
     }
     if (cat.state === 'fall') {
-      enterState(cat, 'idle', rng)
+      enterState(cat, 'idle', rng, bounds, profile)
       return events
     }
   }
 
-  // Only idle may enter watch, with a cooldown so it does not dominate.
-  if (cat.state === 'idle' && cursor && cursorMoved && cat.watchCooldown <= 0) {
+  // Only idle may enter watch, with a cooldown and spontaneity-scaled radius so it does not dominate.
+  if (
+    cat.state === 'idle' &&
+    profile.watchRadiusPt > 0 &&
+    cursor &&
+    cursorMoved &&
+    cat.watchCooldown <= 0
+  ) {
     const headY = cat.y - bounds.catHalfWidth * 0.7
     const dx = cursor.x - cat.x
     const dy = cursor.y - headY
     const dist = Math.hypot(dx, dy)
-    if (dist <= CONFIG.solo.watchRadiusPt) {
-      enterState(cat, 'watch', rng)
+    if (dist <= profile.watchRadiusPt) {
+      enterState(cat, 'watch', rng, bounds, profile)
       cat.lookFrameIndex = pickLookFrameIndex(dx, dy)
       events.watching = true
       return events
@@ -298,9 +397,9 @@ export function stepSoloCat(
   }
 
   if (cat.state === 'watch') {
-    if (!cursor) {
-      cat.watchCooldown = CONFIG.solo.watchCooldownSec
-      enterState(cat, 'idle', rng)
+    if (!cursor || profile.watchRadiusPt <= 0) {
+      cat.watchCooldown = profile.watchCooldownSec
+      enterState(cat, 'idle', rng, bounds, profile)
       return events
     }
     const headY = cat.y - bounds.catHalfWidth * 0.7
@@ -310,12 +409,12 @@ export function stepSoloCat(
     cat.lookFrameIndex = pickLookFrameIndex(dx, dy)
     cat.pointerIdleTime = cursorMoved ? 0 : cat.pointerIdleTime + dt
     if (
-      dist > CONFIG.solo.watchRadiusPt ||
+      dist > profile.watchRadiusPt ||
       cat.pointerIdleTime >= CONFIG.solo.watchIdleTimeoutSec ||
       cat.stateElapsed >= cat.stateDuration
     ) {
-      cat.watchCooldown = CONFIG.solo.watchCooldownSec
-      enterState(cat, 'idle', rng)
+      cat.watchCooldown = profile.watchCooldownSec
+      enterState(cat, 'idle', rng, bounds, profile)
       return events
     }
     events.watching = true
@@ -332,38 +431,62 @@ export function stepSoloCat(
 
   if (cat.stateElapsed >= cat.stateDuration) {
     const energyScale = 0.5 + cat.personality.energy
-    const scaleEnergy = (opts: readonly WeightedOption<CatStateName>[]) =>
-      opts.map((o) =>
-        o.state === 'run' || o.state === 'jump'
-          ? { state: o.state, weight: o.weight * energyScale }
-          : o
-      )
 
     switch (cat.state) {
       case 'idle':
-        enterState(cat, pickWeighted(scaleEnergy(CONFIG.soloWeights.idle), rng), rng, bounds)
+        enterState(
+          cat,
+          pickSoloNext('idle', CONFIG.soloWeights.idle, energyScale, profile, rng),
+          rng,
+          bounds,
+          profile
+        )
         break
       case 'walk':
-        enterState(cat, pickWeighted(scaleEnergy(CONFIG.soloWeights.walk), rng), rng, bounds)
+        enterState(
+          cat,
+          pickSoloNext('walk', CONFIG.soloWeights.walk, energyScale, profile, rng),
+          rng,
+          bounds,
+          profile
+        )
         break
       case 'run':
-        enterState(cat, pickWeighted(scaleEnergy(CONFIG.soloWeights.run), rng), rng, bounds)
+        enterState(
+          cat,
+          pickSoloNext('run', CONFIG.soloWeights.run, energyScale, profile, rng),
+          rng,
+          bounds,
+          profile
+        )
         break
       case 'groom':
-        enterState(cat, pickWeighted(CONFIG.soloWeights.groom, rng), rng, bounds)
+        enterState(
+          cat,
+          pickSoloNext('groom', CONFIG.soloWeights.groom, energyScale, profile, rng),
+          rng,
+          bounds,
+          profile
+        )
         break
       case 'loaf':
-        enterState(cat, pickWeighted(CONFIG.soloWeights.loaf, rng), rng, bounds)
+        enterState(
+          cat,
+          pickSoloNext('loaf', CONFIG.soloWeights.loaf, energyScale, profile, rng),
+          rng,
+          bounds,
+          profile
+        )
         break
       case 'sleep':
-        enterState(cat, 'stretch', rng, bounds)
+        enterState(cat, 'stretch', rng, bounds, profile)
         break
       case 'stretch':
       case 'petted':
       case 'flinch':
       case 'swat':
       case 'greet':
-        enterState(cat, 'idle', rng, bounds)
+        enterState(cat, 'idle', rng, bounds, profile)
         break
     }
   }

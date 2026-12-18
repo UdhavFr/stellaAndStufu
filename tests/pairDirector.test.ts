@@ -216,4 +216,44 @@ describe('pairDirector', () => {
     }
     expect(pounceLanded).toBe(true)
   })
+
+  it('suppresses slapFight, chase, pounce, and driveByBap at low spontaneity', () => {
+    const rng = mulberry32(808)
+    const stella = createCat('stella', 500, BOUNDS.floorY)
+    const stufu = createCat('stufu', 520, BOUNDS.floorY)
+    const pair = createPairDirectorState(rng)
+
+    // Walking past each other at spontaneity = 0.1 should not trigger drive-by bap
+    stella.state = 'walk'
+    stella.vx = 40
+    stufu.state = 'walk'
+    stufu.vx = -40
+    pair.driveByCooldown = 0
+    const ev = stepPairDirector(
+      pair,
+      [stella, stufu],
+      true,
+      false,
+      0.1,
+      BOUNDS,
+      1 / 60,
+      ['walk', 'walk'],
+      () => 0.01
+    )
+    expect(ev.impactTriggered).toBe(false)
+
+    // Autonomous pair choices at spontaneity = 0.1 should never pick slapFight, chase, or pounce
+    enterState(stella, 'idle', rng)
+    enterState(stufu, 'idle', rng)
+    const startedModes = new Set<string>()
+    for (let i = 0; i < 40; i++) {
+      pair.mode = 'none'
+      pair.cooldown = 0
+      stepPairDirector(pair, [stella, stufu], true, false, 0.1, BOUNDS, 1 / 60, ['idle', 'idle'], rng)
+      startedModes.add(pair.mode)
+    }
+    expect(startedModes.has('slapFight')).toBe(false)
+    expect(startedModes.has('chase')).toBe(false)
+    expect(startedModes.has('pounce')).toBe(false)
+  })
 })

@@ -1,3 +1,4 @@
+import { resolveBehaviorProfile, type BehaviorProfile } from '../shared/behaviorProfile'
 import { CONFIG } from '../shared/config'
 import type { Liveliness, PairBehaviourName } from '../shared/types'
 import type { Cat } from './cat'
@@ -96,9 +97,20 @@ export function createPairDirectorState(rng: RandomSource = Math.random): PairDi
   }
 }
 
-function resetCooldown(state: PairDirectorState, liveliness: Liveliness, rng: RandomSource): void {
-  const mult = CONFIG.pair.livelinessCooldownMultiplier[liveliness]
-  state.cooldown = randomRange(CONFIG.pair.cooldownMinSec, CONFIG.pair.cooldownMaxSec, rng) * mult
+function toPairProfile(input: Liveliness | number | BehaviorProfile): BehaviorProfile {
+  if (typeof input === 'object') return input
+  return resolveBehaviorProfile(input, 0)
+}
+
+function resetCooldown(
+  state: PairDirectorState,
+  livelinessOrSpontaneity: Liveliness | number | BehaviorProfile,
+  rng: RandomSource
+): void {
+  const profile = toPairProfile(livelinessOrSpontaneity)
+  state.cooldown =
+    randomRange(CONFIG.pair.cooldownMinSec, CONFIG.pair.cooldownMaxSec, rng) *
+    profile.pairCooldownScale
 }
 
 function getSpacingPt(bounds: StageBounds): number {
@@ -134,10 +146,11 @@ export function abortPair(
   state: PairDirectorState,
   cats: [Cat, Cat],
   bounds: StageBounds,
-  liveliness: Liveliness,
+  livelinessOrSpontaneity: Liveliness | number | BehaviorProfile,
   rng: RandomSource
 ): void {
   if (state.mode === 'none') return
+  const profile = toPairProfile(livelinessOrSpontaneity)
 
   const wasCuddleAct = state.mode === 'cuddle' && state.pairArt !== null
   state.mode = 'none'
@@ -157,23 +170,23 @@ export function abortPair(
     cat.sharedPhase = null
     clampCatToBounds(cat, bounds)
     if (cat.state !== 'held' && cat.state !== 'petted' && cat.state !== 'fall') {
-      enterState(cat, 'idle', rng)
+      enterState(cat, 'idle', rng, bounds, profile)
     }
   }
 
-  resetCooldown(state, liveliness, rng)
+  resetCooldown(state, profile, rng)
 }
 
 export function wakeCuddle(
   state: PairDirectorState,
   cats: [Cat, Cat],
   bounds: StageBounds,
-  liveliness: Liveliness,
+  livelinessOrSpontaneity: Liveliness | number | BehaviorProfile,
   rng: RandomSource
 ): { x: number; y: number } | null {
   if (state.mode !== 'cuddle' || state.pairArt === null) return null
   const center = { x: state.pairCenterX, y: bounds.floorY - bounds.catHalfWidth * 0.9 }
-  abortPair(state, cats, bounds, liveliness, rng)
+  abortPair(state, cats, bounds, livelinessOrSpontaneity, rng)
   for (const cat of cats) {
     enterState(cat, 'petted', rng)
   }
@@ -184,11 +197,11 @@ export function breakUpFight(
   state: PairDirectorState,
   cats: [Cat, Cat],
   bounds: StageBounds,
-  liveliness: Liveliness,
+  livelinessOrSpontaneity: Liveliness | number | BehaviorProfile,
   rng: RandomSource
 ): boolean {
   if (state.mode !== 'slapFight') return false
-  abortPair(state, cats, bounds, liveliness, rng)
+  abortPair(state, cats, bounds, livelinessOrSpontaneity, rng)
   return true
 }
 
@@ -197,8 +210,10 @@ export function startPairBehaviour(
   behaviour: PairBehaviourName,
   cats: [Cat, Cat],
   bounds: StageBounds,
-  rng: RandomSource
+  rng: RandomSource,
+  profileInput: Liveliness | number | BehaviorProfile = 1
 ): void {
+  const profile = toPairProfile(profileInput)
   state.stepElapsed = 0
   state.sharedPhase = 0
   state.pairArt = null
@@ -254,7 +269,9 @@ export function startPairBehaviour(
       state.mode = 'cuddle'
       state.step = 'approach'
       state.stepDuration = CONFIG.pair.stepTimeoutSec
-      state.pairAsleep = rng() < CONFIG.pair.cuddleAsleepChance
+      const asleepChance =
+        profile.spontaneity < 0.35 ? Math.max(CONFIG.pair.cuddleAsleepChance, 0.72) : CONFIG.pair.cuddleAsleepChance
+      state.pairAsleep = rng() < asleepChance
       state.sharedZTimer = 0
       break
     }
@@ -346,22 +363,35 @@ export function startPairBehaviour(
   }
 }
 
-function chooseAutonomousPairBehaviour(cats: [Cat, Cat], rng: RandomSource): PairBehaviourName {
+function chooseAutonomousPairBehaviour(
+  cats: [Cat, Cat],
+  profile: BehaviorProfile,
+  rng: RandomSource
+): PairBehaviourName {
   const avgAffection = (cats[0].personality.affection + cats[1].personality.affection) / 2
   const avgEnergy = (cats[0].personality.energy + cats[1].personality.energy) / 2
   const affectionScale = 0.5 + avgAffection
   const energyScale = 0.5 + avgEnergy
 
-  const options: { state: PairBehaviourName; weight: number }[] = [
-    { state: 'mirror', weight: CONFIG.pair.weights.mirror },
-    { state: 'cuddle', weight: CONFIG.pair.weights.cuddle * affectionScale },
-    { state: 'slapFight', weight: CONFIG.pair.weights.slapFight * energyScale },
-    { state: 'chase', weight: CONFIG.pair.weights.chase * energyScale },
-    { state: 'pounce', weight: CONFIG.pair.weights.pounce },
-    { state: 'greet', weight: CONFIG.pair.weights.greet },
-    { state: 'follow', weight: CONFIG.pair.weights.follow }
-  ]
-  return pickWeighted(options, rng)
+  const wMirror = CONFIG.pair.weights.mirror * profile.calmPairWeightMult
+  const wCuddle = CONFIG.pair.weights.cuddle * affectionScale * profile.calmPairWeightMult
+  const wSlapFight = CONFIG.pair.weights.slapFight * energyScale * profile.activePairWeightMult
+  const wChase = CONFIG.pair.weights.chase * energyScale * profile.activePairWeightMult
+  const wPounce = CONFIG.pair.weights.pounce * profile.activePairWeightMult
+  const wGreet = CONFIG.pair.weights.greet * profile.calmPairWeightMult
+  const wFollow = CONFIG.pair.weights.follow * profile.followPairWeightMult
+
+  const total = wMirror + wCuddle + wSlapFight + wChase + wPounce + wGreet + wFollow
+  if (total <= 0) return 'cuddle'
+
+  let roll = rng() * total
+  if ((roll -= wMirror) <= 0) return 'mirror'
+  if ((roll -= wCuddle) <= 0) return 'cuddle'
+  if ((roll -= wSlapFight) <= 0) return 'slapFight'
+  if ((roll -= wChase) <= 0) return 'chase'
+  if ((roll -= wPounce) <= 0) return 'pounce'
+  if ((roll -= wGreet) <= 0) return 'greet'
+  return 'follow'
 }
 
 export function stepPairDirector(
@@ -369,12 +399,13 @@ export function stepPairDirector(
   cats: [Cat, Cat],
   bothVisible: boolean,
   paused: boolean,
-  liveliness: Liveliness,
+  livelinessOrSpontaneity: Liveliness | number | BehaviorProfile,
   bounds: StageBounds,
   dt: number,
   prevStates: [string, string],
   rng: RandomSource
 ): PairStepEvents {
+  const profile = toPairProfile(livelinessOrSpontaneity)
   const events: PairStepEvents = {
     spawnSharedZ: false,
     spawnHeartsAt: null,
@@ -398,14 +429,14 @@ export function stepPairDirector(
   }
 
   if (!bothVisible || paused) {
-    abortPair(state, cats, bounds, liveliness, rng)
+    abortPair(state, cats, bounds, profile, rng)
     return events
   }
 
   // Abort if either cat was grabbed or petted mid-interaction.
   for (const cat of cats) {
     if (cat.state === 'held' || cat.state === 'petted' || cat.state === 'fall') {
-      abortPair(state, cats, bounds, liveliness, rng)
+      abortPair(state, cats, bounds, profile, rng)
       return events
     }
   }
@@ -424,8 +455,8 @@ export function stepPairDirector(
           (cats[i].state === 'groom' || cats[i].state === 'stretch') &&
           prevStates[i] !== cats[i].state
         if (enteredSyncable && COPYCAT_OTHER_ELIGIBLE.has(cats[other].state)) {
-          if (rng() < CONFIG.pair.copycatChance) {
-            startPairBehaviour(state, 'copycat', cats, bounds, rng)
+          if (rng() < profile.copycatChance) {
+            startPairBehaviour(state, 'copycat', cats, bounds, rng, profile)
             return events
           }
           state.copycatCooldown = CONFIG.pair.copycatCooldownSec
@@ -436,14 +467,15 @@ export function stepPairDirector(
     // Drive-by bap: when two walking cats cross paths.
     if (
       state.driveByCooldown <= 0 &&
+      profile.driveByChance > 0 &&
       cats[0].state === 'walk' &&
       cats[1].state === 'walk' &&
       cats[0].vx * cats[1].vx < 0 &&
       Math.abs(cats[0].x - cats[1].x) <= CONFIG.pair.contactDistancePt
     ) {
       state.driveByCooldown = CONFIG.pair.driveByCooldownSec
-      if (rng() < CONFIG.pair.driveByChance) {
-        startPairBehaviour(state, 'driveByBap', cats, bounds, rng)
+      if (rng() < profile.driveByChance) {
+        startPairBehaviour(state, 'driveByBap', cats, bounds, rng, profile)
         events.impactTriggered = true
         return events
       }
@@ -455,8 +487,8 @@ export function stepPairDirector(
       SOLO_ELIGIBLE.has(cats[0].state) &&
       SOLO_ELIGIBLE.has(cats[1].state)
     ) {
-      const chosen = chooseAutonomousPairBehaviour(cats, rng)
-      startPairBehaviour(state, chosen, cats, bounds, rng)
+      const chosen = chooseAutonomousPairBehaviour(cats, profile, rng)
+      startPairBehaviour(state, chosen, cats, bounds, rng, profile)
     }
     return events
   }
@@ -507,7 +539,7 @@ export function stepPairDirector(
           cat.sharedPhase = state.sharedPhase
         }
         if (state.stepElapsed >= state.stepDuration) {
-          abortPair(state, cats, bounds, liveliness, rng)
+          abortPair(state, cats, bounds, profile, rng)
         }
       }
       break
@@ -519,14 +551,16 @@ export function stepPairDirector(
         const [tLeft, tRight] = getSafePairTargets(cats, halfContact, bounds)
         const leftIdx = cats[0].x <= cats[1].x ? 0 : 1
         const rightIdx = leftIdx === 0 ? 1 : 0
-        const r0 = walkToward(cats[leftIdx], tLeft, CONFIG.physics.walkSpeedPt)
-        const r1 = walkToward(cats[rightIdx], tRight, CONFIG.physics.walkSpeedPt)
+        const r0 = walkToward(cats[leftIdx], tLeft, CONFIG.physics.walkSpeedPt * profile.walkSpeedScale)
+        const r1 = walkToward(cats[rightIdx], tRight, CONFIG.physics.walkSpeedPt * profile.walkSpeedScale)
         stepPhysics(cats[0], dt, bounds)
         stepPhysics(cats[1], dt, bounds)
         if ((r0 && r1) || state.stepElapsed >= state.stepDuration) {
           state.step = 'act'
           state.stepElapsed = 0
-          state.stepDuration = randomRange(CONFIG.pair.cuddleMinSec, CONFIG.pair.cuddleMaxSec, rng)
+          state.stepDuration =
+            randomRange(CONFIG.pair.cuddleMinSec, CONFIG.pair.cuddleMaxSec, rng) *
+            profile.restDurationScale
           state.pairCenterX = (cats[0].x + cats[1].x) / 2
           state.pairArt = state.pairAsleep ? 'cuddle' : 'snuggle'
           for (const cat of cats) {
@@ -543,7 +577,7 @@ export function stepPairDirector(
           }
         }
         if (state.stepElapsed >= state.stepDuration) {
-          abortPair(state, cats, bounds, liveliness, rng)
+          abortPair(state, cats, bounds, profile, rng)
         }
       }
       break
@@ -618,10 +652,10 @@ export function stepPairDirector(
           attacker.sharedPhase = null
           if (state.hitsRemaining <= 0) {
             const ending = pickWeighted(CONFIG.pair.slapEndWeights, rng)
-            if (ending === 'chase') {
-              startPairBehaviour(state, 'chase', cats, bounds, rng)
+            if (ending === 'chase' && profile.activePairWeightMult >= 0.15) {
+              startPairBehaviour(state, 'chase', cats, bounds, rng, profile)
             } else if (ending === 'cuddle') {
-              startPairBehaviour(state, 'cuddle', cats, bounds, rng)
+              startPairBehaviour(state, 'cuddle', cats, bounds, rng, profile)
             } else {
               state.step = 'part'
               state.stepElapsed = 0
@@ -650,7 +684,7 @@ export function stepPairDirector(
         stepPhysics(cats[0], dt, bounds)
         stepPhysics(cats[1], dt, bounds)
         if (state.stepElapsed >= state.stepDuration) {
-          abortPair(state, cats, bounds, liveliness, rng)
+          abortPair(state, cats, bounds, profile, rng)
         }
       }
       break
@@ -670,7 +704,7 @@ export function stepPairDirector(
       chaser.animName = 'run'
       stepPhysics(chaser, dt, bounds)
       if (state.stepElapsed >= state.stepDuration) {
-        abortPair(state, cats, bounds, liveliness, rng)
+        abortPair(state, cats, bounds, profile, rng)
       }
       break
     }
@@ -715,7 +749,7 @@ export function stepPairDirector(
           clampCatToBounds(target, bounds)
         }
         if (state.stepElapsed >= state.stepDuration) {
-          abortPair(state, cats, bounds, liveliness, rng)
+          abortPair(state, cats, bounds, profile, rng)
         }
       }
       break
@@ -748,7 +782,7 @@ export function stepPairDirector(
         }
       } else if (state.step === 'act') {
         if (state.stepElapsed >= state.stepDuration) {
-          abortPair(state, cats, bounds, liveliness, rng)
+          abortPair(state, cats, bounds, profile, rng)
         }
       }
       break
@@ -757,7 +791,8 @@ export function stepPairDirector(
     case 'follow': {
       const leader = cats[state.leaderIndex]
       const follower = cats[state.leaderIndex === 0 ? 1 : 0]
-      leader.targetVx = (leader.facing === 'right' ? 1 : -1) * CONFIG.physics.walkSpeedPt
+      leader.targetVx =
+        (leader.facing === 'right' ? 1 : -1) * CONFIG.physics.walkSpeedPt * profile.walkSpeedScale
       stepPhysics(leader, dt, bounds)
       const { minX, maxX } = getHorizontalLimits(bounds)
       const leaderDir = leader.facing === 'right' ? 1 : -1
@@ -775,15 +810,16 @@ export function stepPairDirector(
       } else if (dx * leaderDir < 0 && dist < spacing * 0.75) {
         // Slightly too close to leader: keep facing the same way and slow down.
         follower.facing = leader.facing
-        follower.targetVx = leaderDir * CONFIG.physics.walkSpeedPt * 0.55
+        follower.targetVx =
+          leaderDir * CONFIG.physics.walkSpeedPt * profile.walkSpeedScale * 0.55
         follower.animName = 'walk'
       } else {
-        walkToward(follower, targetX, CONFIG.physics.walkSpeedPt * 1.15)
+        walkToward(follower, targetX, CONFIG.physics.walkSpeedPt * profile.walkSpeedScale * 1.15)
       }
 
       stepPhysics(follower, dt, bounds)
       if (state.stepElapsed >= state.stepDuration) {
-        abortPair(state, cats, bounds, liveliness, rng)
+        abortPair(state, cats, bounds, profile, rng)
       }
       break
     }

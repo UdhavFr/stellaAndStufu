@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Stella &amp; Stufu — Behaviour Controls</title>
+    <style>
+      :root {
+        --bg: #f5f6f8;
+        --card: #ffffff;
+        --text: #1b1d22;
+        --muted: #5c6370;
+        --border: #dcdfe6;
+        --accent: #3b82f6;
+        --accent-soft: rgba(59, 130, 246, 0.12);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #16181d;
+          --card: #21242c;
+          --text: #f0f2f5;
+          --muted: #9aa2b1;
+          --border: #323744;
+          --accent: #60a5fa;
+          --accent-soft: rgba(96, 165, 250, 0.16);
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 16px;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        font-size: 13px;
+        user-select: none;
+      }
+      h1 {
+        font-size: 16px;
+        margin: 0 0 4px;
+      }
+      .subtitle {
+        color: var(--muted);
+        font-size: 12px;
+        margin: 0 0 14px;
+      }
+      .presets {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 8px;
+        margin-bottom: 14px;
+      }
+      .preset-btn {
+        padding: 9px 8px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: var(--card);
+        color: var(--text);
+        cursor: pointer;
+        text-align: center;
+        font-weight: 600;
+        font-size: 12px;
+        transition: border-color 0.12s, background 0.12s;
+      }
+      .preset-btn small {
+        display: block;
+        font-weight: 400;
+        font-size: 11px;
+        color: var(--muted);
+        margin-top: 2px;
+      }
+      .preset-btn.active {
+        border-color: var(--accent);
+        background: var(--accent-soft);
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 12px 14px;
+        margin-bottom: 12px;
+      }
+      .slider-row + .slider-row {
+        margin-top: 14px;
+        padding-top: 12px;
+        border-top: 1px solid var(--border);
+      }
+      .slider-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        margin-bottom: 6px;
+      }
+      .slider-title {
+        font-weight: 600;
+      }
+      .slider-value {
+        font-variant-numeric: tabular-nums;
+        color: var(--accent);
+        font-weight: 600;
+        font-size: 12px;
+      }
+      input[type='range'] {
+        width: 100%;
+        accent-color: var(--accent);
+        cursor: pointer;
+      }
+      .hint {
+        margin-top: 4px;
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .toggle-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        cursor: pointer;
+      }
+      .toggle-row span {
+        font-weight: 500;
+      }
+      .shortcut {
+        text-align: center;
+        font-size: 11px;
+        color: var(--muted);
+      }
+      code {
+        background: var(--card);
+        border: 1px solid var(--border);
+        padding: 1px 5px;
+        border-radius: 5px;
+        font-size: 11px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Behaviour Controls</h1>
+    <p class="subtitle">Tune how active or subtle Stella &amp; Stufu are on your screen.</p>
+
+    <div class="presets">
+      <button class="preset-btn" data-preset="focus" type="button">
+        Focus
+        <small>Coding / quiet</small>
+      </button>
+      <button class="preset-btn" data-preset="chill" type="button">
+        Chill
+        <small>Balanced</small>
+      </button>
+      <button class="preset-btn" data-preset="playful" type="button">
+        Playful
+        <small>Free time</small>
+      </button>
+    </div>
+
+    <div class="card">
+      <div class="slider-row">
+        <div class="slider-header">
+          <span class="slider-title">Spontaneity</span>
+          <span class="slider-value" id="spontaneity-val">95%</span>
+        </div>
+        <input id="spontaneity" type="range" min="0" max="100" step="1" />
+        <div class="hint" id="spontaneity-hint"></div>
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-header">
+          <span class="slider-title">Subtlety</span>
+          <span class="slider-value" id="subtlety-val">0%</span>
+        </div>
+        <input id="subtlety" type="range" min="0" max="100" step="1" />
+        <div class="hint" id="subtlety-hint"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <label class="toggle-row">
+        <div>
+          <span>Click-through when subtle</span>
+          <div class="hint">Clicks pass through cats when Subtlety &ge; 60%.</div>
+        </div>
+        <input id="focus-click-through" type="checkbox" />
+      </label>
+    </div>
+
+    <div class="shortcut">
+      Quick toggle Focus mode anytime: <code id="shortcut-label">Ctrl/Cmd + Shift + S</code>
+    </div>
+
+    <script type="module" src="./controls.ts"></script>
+  </body>
+</html>

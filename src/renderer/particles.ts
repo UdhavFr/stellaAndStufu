@@ -107,10 +107,10 @@ export class ParticleSystem {
     return true
   }
 
-  draw(ctx: CanvasRenderingContext2D): void {
+  draw(ctx: CanvasRenderingContext2D, alphaScale = 1): void {
     for (const p of this.particles) {
       const t = Math.min(1, p.age / p.life)
-      const alpha = 1 - t
+      const alpha = (1 - t) * alphaScale
       ctx.save()
       ctx.globalAlpha = alpha
       ctx.translate(p.x, p.y)

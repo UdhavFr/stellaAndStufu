@@ -64,3 +64,10 @@ If macOS blocks a copied build on first launch, allow it under **System Settings
 ```bash
 rm -rf ~/Library/Application\ Support/stella-and-stufu
 ```
+
+## Documentation
+
+- [Architecture Deep Dive](docs/ARCHITECTURE_DEEP_DIVE.md) — Electron process model, macOS `panel` overlay, 30 Hz click-through & alpha-mask hit-testing, and `pet-asset://` security.
+- [Behaviour, Pair Director & Physics](docs/BEHAVIOUR_AND_PHYSICS.md) — 60 Hz simulation loop, solo FSM, pair behaviours (`mirror`, `copycat`, `cuddle`, `slapFight`, `driveByBap`, `chase`, `pounce`, `greet`, `follow`), physics, springs, and particles.
+- [Assets, Fallbacks & Configuration Tuning](docs/ASSETS_AND_TUNING.md) — `slice.py` pipeline, `manifest.json` schema, fallback chains, Animation Preview, and `CONFIG` reference.
+- [Testing & Packaging](docs/TESTING_AND_PACKAGING.md) — Deterministic Vitest suite, npm scripts, `electron-builder` macOS `.app`/`.dmg` packaging, ad-hoc signing, and GitHub Actions CI.

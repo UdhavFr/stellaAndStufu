@@ -4,6 +4,7 @@ import { pathToFileURL } from 'url'
 import {
   app,
   BrowserWindow,
+  globalShortcut,
   ipcMain,
   Menu,
   nativeImage,
@@ -13,12 +14,18 @@ import {
   screen,
   Tray
 } from 'electron'
+import {
+  clamp01,
+  resolveBehaviorProfile,
+  spontaneityToLiveliness
+} from '../shared/behaviorProfile'
 import { CONFIG } from '../shared/config'
 import {
   DEFAULT_SETTINGS,
   IPC_CHANNELS,
   type AppSettings,
   type BehaviourCommand,
+  type BehaviorPreset,
   type CatSize,
   type Liveliness
 } from '../shared/types'
@@ -38,10 +45,20 @@ protocol.registerSchemesAsPrivileged([
 
 let mainWindow: BrowserWindow | null = null
 let previewWindow: BrowserWindow | null = null
+let controlsWindow: BrowserWindow | null = null
 let tray: Tray | null = null
 let cursorTimer: ReturnType<typeof setInterval> | null = null
 let settings: AppSettings = { ...DEFAULT_SETTINGS }
 let settingsPath = ''
+let lastNonFocusState: {
+  preset: BehaviorPreset
+  spontaneity: number
+  subtlety: number
+  liveliness: Liveliness
+} = {
+  preset: 'playful',
+  ...CONFIG.presets.playful
+}
 
 function openPreviewWindow(): void {
   if (previewWindow && !previewWindow.isDestroyed()) {
@@ -71,9 +88,51 @@ function openPreviewWindow(): void {
   }
 }
 
+function openControlsWindow(): void {
+  if (controlsWindow && !controlsWindow.isDestroyed()) {
+    controlsWindow.focus()
+    return
+  }
+
+  controlsWindow = new BrowserWindow({
+    width: 420,
+    height: 430,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    title: 'Stella & Stufu — Behaviour Controls',
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true
+    }
+  })
+
+  controlsWindow.on('closed', () => {
+    controlsWindow = null
+  })
+
+  controlsWindow.webContents.on('did-finish-load', () => {
+    if (controlsWindow && !controlsWindow.isDestroyed()) {
+      controlsWindow.webContents.send(IPC_CHANNELS.settings, settings)
+    }
+  })
+
+  if (process.env.ELECTRON_RENDERER_URL) {
+    void controlsWindow.loadURL(`${process.env.ELECTRON_RENDERER_URL}/controls.html`)
+  } else {
+    void controlsWindow.loadFile(join(__dirname, '../renderer/controls.html'))
+  }
+}
+
 function sendSettings(): void {
-  if (!mainWindow || mainWindow.isDestroyed()) return
-  mainWindow.webContents.send(IPC_CHANNELS.settings, settings)
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(IPC_CHANNELS.settings, settings)
+  }
+  if (controlsWindow && !controlsWindow.isDestroyed()) {
+    controlsWindow.webContents.send(IPC_CHANNELS.settings, settings)
+  }
 }
 
 function sendCommand(cmd: BehaviourCommand): void {
@@ -81,21 +140,86 @@ function sendCommand(cmd: BehaviourCommand): void {
   mainWindow.webContents.send(IPC_CHANNELS.command, cmd)
 }
 
-function updateSettings(patch: Partial<AppSettings>): void {
-  settings = { ...settings, ...patch }
-  saveSettings(settingsPath, settings)
-  sendSettings()
-  if ('paused' in patch && mainWindow) {
-    if (settings.paused) {
-      stopCursorFeed()
-    } else {
-      startCursorFeed(mainWindow)
+function shouldRunCursorFeed(): boolean {
+  if (settings.paused) return false
+  const clickThrough =
+    settings.focusClickThrough && settings.subtlety >= CONFIG.subtlety.clickThroughThreshold
+  if (!clickThrough) return true
+  const profile = resolveBehaviorProfile(settings.spontaneity, settings.subtlety)
+  return profile.watchRadiusPt > 0
+}
+
+function syncCursorFeed(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  if (shouldRunCursorFeed()) {
+    startCursorFeed(mainWindow)
+  } else {
+    stopCursorFeed()
+    if (settings.focusClickThrough && settings.subtlety >= CONFIG.subtlety.clickThroughThreshold) {
+      mainWindow.setIgnoreMouseEvents(true)
     }
   }
+}
+
+function updateSettings(patch: Partial<AppSettings>): void {
+  const next: AppSettings = { ...settings, ...patch }
+
+  if (patch.preset && patch.preset !== 'custom') {
+    const p = CONFIG.presets[patch.preset]
+    next.spontaneity = p.spontaneity
+    next.subtlety = p.subtlety
+    next.liveliness = p.liveliness
+  } else {
+    if ('spontaneity' in patch && typeof patch.spontaneity === 'number') {
+      next.spontaneity = clamp01(patch.spontaneity)
+      next.liveliness = spontaneityToLiveliness(next.spontaneity)
+      if (!('preset' in patch)) {
+        next.preset = 'custom'
+      }
+    }
+    if ('subtlety' in patch && typeof patch.subtlety === 'number') {
+      next.subtlety = clamp01(patch.subtlety)
+      if (!('preset' in patch)) {
+        next.preset = 'custom'
+      }
+    }
+  }
+
+  settings = next
+  if (settings.preset !== 'focus') {
+    lastNonFocusState = {
+      preset: settings.preset,
+      spontaneity: settings.spontaneity,
+      subtlety: settings.subtlety,
+      liveliness: settings.liveliness
+    }
+  }
+
+  saveSettings(settingsPath, settings)
+  sendSettings()
+  syncCursorFeed()
   if ('startAtLogin' in patch) {
     app.setLoginItemSettings({ openAtLogin: settings.startAtLogin })
   }
   rebuildTrayMenu()
+}
+
+function applyPreset(preset: 'focus' | 'chill' | 'playful'): void {
+  updateSettings({ preset })
+}
+
+function toggleFocusMode(): void {
+  if (settings.preset === 'focus') {
+    updateSettings({ ...lastNonFocusState })
+  } else {
+    lastNonFocusState = {
+      preset: settings.preset,
+      spontaneity: settings.spontaneity,
+      subtlety: settings.subtlety,
+      liveliness: settings.liveliness
+    }
+    applyPreset('focus')
+  }
 }
 
 function createOverlayWindow(): BrowserWindow {
@@ -179,14 +303,14 @@ function rebuildTrayMenu(): void {
     click: () => updateSettings({ size })
   })
 
-  const livelinessItem = (
-    liveliness: Liveliness,
+  const presetItem = (
+    preset: 'focus' | 'chill' | 'playful',
     label: string
   ): Electron.MenuItemConstructorOptions => ({
     label,
     type: 'radio',
-    checked: settings.liveliness === liveliness,
-    click: () => updateSettings({ liveliness })
+    checked: settings.preset === preset,
+    click: () => applyPreset(preset)
   })
 
   const soloSubmenu = (
@@ -216,12 +340,34 @@ function rebuildTrayMenu(): void {
       submenu: [sizeItem('small', 'Small'), sizeItem('medium', 'Medium'), sizeItem('large', 'Large')]
     },
     {
-      label: 'Liveliness',
+      label: 'Mode',
       submenu: [
-        livelinessItem('calm', 'Calm'),
-        livelinessItem('normal', 'Normal'),
-        livelinessItem('lively', 'Lively')
+        presetItem('focus', 'Focus (Coding)'),
+        presetItem('chill', 'Chill'),
+        presetItem('playful', 'Playful (Free)'),
+        {
+          label: `Custom (${Math.round(settings.spontaneity * 100)}% / ${Math.round(settings.subtlety * 100)}%)`,
+          type: 'radio',
+          checked: settings.preset === 'custom',
+          click: () => openControlsWindow()
+        },
+        { type: 'separator' },
+        {
+          label: settings.preset === 'focus' ? 'Switch to Free Mode' : 'Switch to Focus Mode',
+          accelerator: CONFIG.focusShortcut,
+          click: () => toggleFocusMode()
+        },
+        {
+          label: 'Click-through when subtle',
+          type: 'checkbox',
+          checked: settings.focusClickThrough,
+          click: (item) => updateSettings({ focusClickThrough: item.checked })
+        }
       ]
+    },
+    {
+      label: 'Behaviour controls…',
+      click: () => openControlsWindow()
     },
     {
       label: 'Pause',
@@ -323,16 +469,20 @@ function stopCursorFeed(): void {
 
 function startCursorFeed(win: BrowserWindow): void {
   stopCursorFeed()
-  if (settings.paused) return
+  if (!shouldRunCursorFeed()) return
   const intervalMs = Math.round(1000 / CONFIG.cursorPollHz)
+  let lastSentX = Number.NaN
+  let lastSentY = Number.NaN
   cursorTimer = setInterval(() => {
     if (win.isDestroyed()) return
     const cursor = screen.getCursorScreenPoint()
     const bounds = win.getBounds()
-    win.webContents.send(IPC_CHANNELS.cursor, {
-      x: cursor.x - bounds.x,
-      y: cursor.y - bounds.y
-    })
+    const x = cursor.x - bounds.x
+    const y = cursor.y - bounds.y
+    if (x === lastSentX && y === lastSentY) return
+    lastSentX = x
+    lastSentY = y
+    win.webContents.send(IPC_CHANNELS.cursor, { x, y })
   }, intervalMs)
 }
 
@@ -369,7 +519,15 @@ app.whenReady().then(() => {
 
   mainWindow = createOverlayWindow()
   createTray()
-  startCursorFeed(mainWindow)
+  syncCursorFeed()
+
+  try {
+    globalShortcut.register(CONFIG.focusShortcut, () => {
+      toggleFocusMode()
+    })
+  } catch {
+    // Ignore global shortcut registration failures if another app owns the hotkey.
+  }
 
   const syncDisplayBounds = (): void => {
     if (!mainWindow || mainWindow.isDestroyed()) return
@@ -387,15 +545,25 @@ app.whenReady().then(() => {
 
   powerMonitor.on('resume', () => {
     syncDisplayBounds()
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      startCursorFeed(mainWindow)
-    }
+    syncCursorFeed()
   })
 
   ipcMain.on(IPC_CHANNELS.setInteractive, (_event, interactive: boolean) => {
     if (!mainWindow || mainWindow.isDestroyed()) return
     mainWindow.setIgnoreMouseEvents(!interactive)
   })
+
+  ipcMain.handle(IPC_CHANNELS.getSettings, () => settings)
+
+  ipcMain.on(IPC_CHANNELS.updateSettings, (_event, patch: Partial<AppSettings>) => {
+    if (patch && typeof patch === 'object') {
+      updateSettings(patch)
+    }
+  })
+})
+
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll()
 })
 
 app.on('before-quit', () => {

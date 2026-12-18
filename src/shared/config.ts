@@ -217,5 +217,66 @@ export const CONFIG = {
     sparkleLifeSec: 0.8,
     dustLifeSec: 0.35,
     swipeLifeSec: 0.22
-  }
+  },
+
+  /** Behaviour presets mapping to (spontaneity, subtlety, liveliness). */
+  presets: {
+    focus: { spontaneity: 0.15, subtlety: 0.8, liveliness: 'calm' as Liveliness },
+    chill: { spontaneity: 0.5, subtlety: 0.3, liveliness: 'normal' as Liveliness },
+    playful: { spontaneity: 0.95, subtlety: 0.0, liveliness: 'lively' as Liveliness }
+  },
+
+  /** Continuous spontaneity curve tunables (0 = calm/still, 1 = spontaneous/lively). */
+  spontaneity: {
+    idleDurationMinScale: 2.4,
+    idleDurationMaxScale: 1.0,
+    restDurationMinScale: 2.0,
+    restDurationMaxScale: 0.9,
+    activeDurationMinScale: 0.6,
+    activeDurationMaxScale: 1.0,
+    walkSpeedMinScale: 0.68,
+    walkSpeedMaxScale: 1.0,
+    runSpeedMinScale: 0.7,
+    runSpeedMaxScale: 1.0,
+    highEnergyMinSpontaneity: 0.25,
+    highEnergyFullSpontaneity: 0.85,
+    walkWeightMinMult: 0.35,
+    walkWeightMaxMult: 1.0,
+    stretchWeightMinMult: 0.5,
+    stretchWeightMaxMult: 1.0,
+    groomWeightMinMult: 0.9,
+    groomWeightMaxMult: 1.1,
+    restWeightMinMult: 2.4,
+    restWeightMaxMult: 0.9,
+    directSleepMaxWeight: 18,
+    directSleepMaxSpontaneity: 0.35,
+    watchMinSpontaneity: 0.25,
+    watchRadiusMinScale: 0.45,
+    watchCooldownMaxScale: 2.5,
+    pairCooldownMaxScale: 4.0,
+    pairCooldownMinScale: 0.9,
+    calmPairWeightMaxMult: 1.2,
+    calmPairWeightMinMult: 1.0,
+    followWeightMinMult: 0.25,
+    copycatMinFactor: 0.2,
+    driveByMinSpontaneity: 0.25,
+    driveByFullSpontaneity: 0.9,
+    abortActivePairThreshold: 0.22
+  },
+
+  /** Visual & interaction subtlety tunables (0 = vivid, 1 = minimal distraction). */
+  subtlety: {
+    minOpacity: 0.42,
+    hoverOpacityBoost: 0.38,
+    minParticleAlpha: 0.25,
+    ambientParticleMaxSubtlety: 0.65,
+    flashEffectsMaxSubtlety: 0.45,
+    motionDampMin: 0.35,
+    clickThroughThreshold: 0.6,
+    edgeBiasStart: 0.4,
+    edgeBiasMax: 0.72
+  },
+
+  /** Global keyboard shortcut to toggle Focus (Coding) mode. */
+  focusShortcut: 'CommandOrControl+Shift+S'
 } as const
